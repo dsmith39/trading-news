@@ -24,7 +24,7 @@ it picks the right one at runtime.
 
 | Panel | What it does |
 |---|---|
-| **Verdict** | One of five answers — sit it out, no clear signal, watch, leaning up/down, strongly up/down — with a sentence saying why in plain words. Underneath: the score from −100 to +100, all six inputs that produced it with their weights and reasoning, and, if you did trade it, how much to buy and where to get out, worked out from your own risk settings. |
+| **Verdict** | Before the bell, whether today is shaped like an outsized day — the overnight gap as a multiple of what this market normally covers, with what that has been worth over 454 past sessions, and a plain statement that it is a warning about range and not a reason to buy. Then one of five answers — sit it out, no clear signal, watch, leaning up/down, strongly up/down — with a sentence saying why in plain words. Underneath: the score from −100 to +100, all six inputs that produced it with their weights and reasoning, and, if you did trade it, how much to buy and where to get out, worked out from your own risk settings. |
 | **News** | Every headline scored from −100 to +100 for what it means for *this index*, not for whether it is good news in general. Tap any story to see the reasoning: which way it reads, whether it is about the economy or about company performance, how much the source is trusted and how much the story has aged. Paste your own headline to score it. |
 | **Diary** | Three days of scheduled events, with a plain description of what each one measures and a countdown. The big ones are exactly where the tool tells you to stand aside. |
 | **Prices** | The Nasdaq-100 and the eight things that move with it (or against it), each named rather than tickered: the wider market, the fear gauge, the US borrowing rate, the dollar, gold, oil, bitcoin. Plus the prices worth watching today — yesterday's high and low, the overnight range, the first-hour range, the day's average price — and how far away each one is. |
@@ -82,6 +82,43 @@ A handful of conditions **override the direction entirely** and simply say stay
 out: a closed or halted market, the minutes either side of a big announcement,
 the quiet compression before one, a directionless lunchtime, and the six inputs
 disagreeing. The model is allowed to say *no trade*, and most of the day it does.
+
+### The size of the day, which is a different question
+
+The six factors above all answer *which way*. None of them answers *how far* —
+and "how far" is the one the evidence actually supports.
+
+Before the opening bell the Verdict panel divides the overnight gap by what the
+market has really been covering lately (the mean absolute daily move over the
+last twenty sessions) and says whether today is ordinary, livelier than usual,
+or outsized. Over 454 Nasdaq sessions, read at 9:00 am New York:
+
+| the gap, as a multiple of a normal day | sessions | finished >1.5% from yesterday | up | down | 9am → close |
+|---|---|---|---|---|---|
+| every session | 454 | 21% | 9% | 11% | −0.04% |
+| under 0.5× | 240 | 12% | 5% | 7% | +0.05% |
+| 0.5× to 1× | 128 | 23% | 11% | 12% | +0.01% |
+| 1× or more | 86 | **42%** | 17% | 24% | −0.37% |
+| …gapping up | 51 | 33% | **29%** | 4% | −0.40% |
+| …gapping down | 35 | 54% | 0% | **54%** | −0.32% |
+
+Read the last column before the others. **It does not tell you to buy.** The
+average move from 9:00 am to the close after a big gap up was −0.40%, and it was
+positive on 49% of them — a coin flip with a losing mean. The overnight gap
+carries real information about how far the day will travel and essentially none
+about which way it goes from here: the correlation between the gap and the rest
+of the day is −0.04. What an outsized reading should change is your stop, your
+size, and whether you are at the screen at all.
+
+```bash
+npm run dayshape:study          # re-derive the whole table from public data
+npm run dayshape:study -- es    # or for another market
+```
+
+The numbers above are frequencies in one sample of one market over two and a
+bit years. They are not a forecast and the page does not present them as one. A
+market the feed could not work out a typical day for gets no reading at all
+rather than one measured against a guess.
 
 ### Is the score any good?
 
@@ -239,8 +276,9 @@ think you can afford.
 `.github/workflows/deploy.yml` ships the page and the feed function's code on
 every push to `main` that touches them, and on demand from the Actions tab.
 `.github/workflows/check.yml` runs on every pull request and parses the OS's
-inline script, the feed sources, the shell scripts and the stack template — it
-holds no credentials and deploys nothing.
+inline script, the feed sources, the shell scripts and the stack template, then
+runs the three behavioural checks in `tools/` — it holds no credentials and
+deploys nothing.
 
 Work goes on a branch and merges to `main` through a pull request; `main` is
 what deploys.
@@ -313,6 +351,8 @@ feed/core.mjs          the fetch logic: RSS parsing, quotes, session levels
 feed/sources.mjs       source registry, tiers and endpoints
 feed/instruments.mjs   the sixteen markets, and what drives each of them
 feed/score.mjs         the headline scorer, shared with the page
+feed/dayshape.mjs      the pre-open size reading, also shared with the page
+feed/dayshape-study.mjs  local CLI: re-derive that reading's track record
 feed/history.mjs       the scorer's track record and the returns derived from it
 feed/fetch-news.mjs    local CLI wrapper -> data/feed.json, data/history.json
 feed/score-report.mjs  local CLI: what the scorer has been worth

@@ -229,6 +229,19 @@ tr:last-child td{border-bottom:0}
   border:1px solid var(--warn);background:rgba(255,201,77,.09);font-size:11.5px}
 .gate b{color:var(--warn)}
 .gate.ok{border-color:var(--line-soft);background:var(--surface-2)}
+/* The day-shape panel. Its own look rather than a gate's, because it is not a
+   gate: it never stops you trading, it tells you how big the day might be. */
+.shape{border:1px solid var(--line);border-left:3px solid var(--ink-3);border-radius:var(--r);
+  padding:10px 12px;background:var(--surface-2)}
+.shape.big{border-left-color:var(--warn)}
+.shape h3{margin:0 0 3px;font-size:14px;font-weight:700;letter-spacing:-.01em}
+.shape .mults{font-size:22px;font-weight:800;font-stretch:112%;line-height:1.1;margin:2px 0 4px}
+.shape p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--ink-2)}
+.shape p.blunt{color:var(--ink);border-top:1px solid var(--line-soft);padding-top:6px;margin-top:7px}
+.shape .odds{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:11.5px}
+.shape .odds div{min-width:74px}
+.shape .odds b{display:block;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.shape .odds i{font-style:normal;color:var(--ink-3)}
 .gate.ok b{color:var(--long)}
 
 /* ============================ WIRE ============================ */
@@ -747,6 +760,8 @@ const LEX_MACRO=[
   [/disinflation|price pressures ease/i,50],[/soft landing/i,40],[/liquidity injection|stimulus/i,44],
   [/inflation (hot|accelerat|rise|jump|firm)/i,-58],[/(hotter|firmer|above) (than )?(expected|forecast|consensus)/i,-52],
   [/rate hike|hikes? rates?|hawkish|higher for longer/i,-64],[/yields? (surge|spike|jump|climb)/i,-46],
+  [/yields? (ease|easing|fall|fell|drop|slip|retreat|tumble|decline)/i,46],
+  [/borrowing costs? (ease|easing|fall|drop|tumble|decline)/i,40],
   [/dollar (surge|spike|strength)/i,-32],[/recession|contraction|hard landing/i,-44],
   [/credit (stress|event|spread widen)/i,-50],[/debt ceiling|shutdown|downgrade of us/i,-34],
   [/auction (tails?|weak|poor)/i,-30],[/jobs? (report )?(blowout|strong|beats)/i,-26],
@@ -757,6 +772,19 @@ const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i
   ["AVGO",/\bbroadcom\b|\bavgo\b/i,.12],["META",/\bmeta\b|\bfacebook\b/i,.10],
   ["GOOGL",/\balphabet\b|\bgoogle\b/i,.11],["TSLA",/\btesla\b|\btsla\b/i,.09],
   ["AMD",/\bamd\b/i,.05],["NFLX",/\bnetflix\b/i,.04]];
+/* Words for a price falling mean opposite things depending on whose price it
+   is, and the equity lexicon had no way of knowing. On 21 September 2026 the
+   Nasdaq gained 2.96% on falling yields and falling crude, and three of the
+   headlines that explained it were scored NEGATIVE - "Treasury yields ease as
+   global borrowing costs tumble" came out at -30 on the word "tumble", with
+   nothing in the sentence about a share price at all.
+   So the equity channel is silenced on a headline that names a macro price and
+   names nothing equity at all. It drops to no reading rather than to the right
+   reading, which is the honest outcome: 0 here means "no phrase matched, judge
+   it yourself", and that is far better than confidently inverted. */
+const EQ_SUBJECT=/\b(stocks?|shares?|equit(y|ies)|nasdaq|ndx|s&p|dow|russell|index|indexes|indices|futures|etf|earnings|guidance|revenue|profits?|compan(y|ies)|shareholders?)\b/i;
+const MACRO_SUBJECT=/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|oil|crude|brent|wti|gasoline|dollar|gold|bullion)\b/i;
+
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
@@ -764,6 +792,7 @@ function scoreHeadline(text,regime){
   const s=String(text||""); let eq=0,mac=0,hits=[];
   for(const [re,w] of LEX_EQ)   if(re.test(s)){eq+=w; hits.push([re.source.slice(0,28),w]);}
   for(const [re,w] of LEX_MACRO)if(re.test(s)){mac+=w; hits.push([re.source.slice(0,28),w]);}
+  if(eq&&!EQ_SUBJECT.test(s)&&MACRO_SUBJECT.test(s)){eq=0;hits.push(["macro subject, not equity",0]);}
   const negated=/\bnot\b|\bdenies\b|\bdespite\b|\bfails to\b/i.test(s);
   if(negated){eq*=-.55;mac*=-.55;}
   if(regime==="inverse") mac=-mac;                      /* good news is bad news */
@@ -793,6 +822,66 @@ function topicHit(text,topics){
   return false;
 }
 /* ---8<--- end shared scorer ---8<--- */
+
+/* The day-shape reading. Shared with feed/dayshape.mjs, which carries the long
+   explanation of what it does and does not measure; tools/check-shared.mjs
+   fails if the two copies drift. In short: it reads the SIZE of the day you
+   are walking into, and says nothing useful about direction from here. */
+/* ---8<--- shared day shape: keep byte-identical to feed/dayshape.mjs ---8<--- */
+/* How many completed sessions make up "a typical day" for a market. */
+const SHAPE_LOOKBACK=20;
+
+/* What the overnight gap has been worth. Measured on the Nasdaq at 9:00 am New
+   York over 454 sessions, 30 April 2024 to 18 September 2026, from hourly bars.
+   `big` is how often the day finished more than 1.5% from the previous close;
+   `up` and `down` split that by direction; `rest` is the average move from
+   9:00 am to the close — the part you could still have traded.
+
+   Re-derive it with `npm run dayshape:study`. These are frequencies in one
+   sample of one market over two and a bit years. They are not a forecast, and
+   nothing here should be read as one. */
+const SHAPE_SAMPLE="454 Nasdaq sessions, Apr 2024 – Sep 2026";
+const SHAPE_BASE={big:.207,up:.093,down:.115};
+const SHAPE_BANDS=[
+  {id:"quiet",   max:.5,      n:240,big:.12,up:.05,down:.07,rest:.05,
+   lab:"an ordinary-looking day"},
+  {id:"lively",  max:1,       n:128,big:.23,up:.11,down:.12,rest:.01,
+   lab:"a livelier day than usual"},
+  {id:"outsized",max:Infinity,n:86, big:.42,up:.17,down:.24,rest:-.37,
+   lab:"an outsized day"}
+];
+/* The outsized band split by which way the gap went. This is the only
+   direction-flavoured number in here, and it is about how the day FINISHED,
+   not about what happens next: `rest` is negative on both sides. */
+const SHAPE_DIR={
+  up:  {n:51,big:.33,up:.29,down:.04,rest:-.40},
+  down:{n:35,big:.54,up:.00,down:.54,rest:-.32}
+};
+
+/**
+ * z is the gap divided by what a day normally moves in this market, so that
+ * one threshold means the same thing in a calm September and a violent April.
+ *
+ * `phase` decides whether the sample above is quoted at all:
+ *   "preopen" - 8:00-9:30 am, the window the sample was measured in
+ *   "early"   - overnight, the gap is still forming, so no odds are quoted
+ *   "session" - the bell has gone, so this is the day's move and not a gap,
+ *               and quoting odds for it would describe something half over
+ *
+ * Returns null rather than guessing when either input is missing.
+ */
+function dayShape(gapPct,typical,phase){
+  if(!Number.isFinite(gapPct)||!Number.isFinite(typical)||typical<=0) return null;
+  const z=gapPct/typical, a=Math.abs(z);
+  const band=SHAPE_BANDS.find(b=>a<b.max)||SHAPE_BANDS[SHAPE_BANDS.length-1];
+  const dir=z>=0?"up":"down";
+  const odds=phase==="preopen"?(band.id==="outsized"?SHAPE_DIR[dir]:band):null;
+  return {z:Math.round(z*100)/100,mult:Math.round(a*10)/10,
+          gapPct:Math.round(gapPct*100)/100,typical:Math.round(typical*100)/100,
+          band:band.id,label:band.lab,dir,phase:phase||"session",
+          odds:odds,base:SHAPE_BASE,sample:SHAPE_SAMPLE,lookback:SHAPE_LOOKBACK};
+}
+/* ---8<--- end shared day shape ---8<--- */
 
 /* =====================================================================
    MARKET MODEL
@@ -945,7 +1034,7 @@ const cur=()=>byK(state.cfg.market);
    instruments in their own right. */
 const QUOTE_ROWS=()=>INSTR.concat(SERIES.filter(x=>!INSTR.some(i=>i.k===x.k)));
 
-const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{}};
+const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{}};
 
 function seedLevels(px,tick){
   const r=v=>Math.round(v/tick)*tick;
@@ -1221,6 +1310,17 @@ function computeSignal(){
         "place to join in."});
   if(conf<30) gates.push({t:"We are not confident",d:"The six inputs disagree with each other, or the news we have is too old to lean on."});
 
+  /* The size of the day, which is a different question from the direction of
+     it and is deliberately kept out of the composite. Folding a reading that
+     predicts range into a score that means direction would make the score
+     bigger on exactly the days it knows least about the way. `pct` is always
+     measured against the previous close, so the same number is the overnight
+     gap before the bell and the day's travel after it - only what may honestly
+     be said about it changes, which is what `phase` carries. */
+  const phase=sess.id==="premkt"?"preopen"
+             :(sess.id==="asia"||sess.id==="london"||sess.id==="globex")?"early":"session";
+  const shape=dayShape((q[I.k]||{}).pct,market.typical[I.k],phase);
+
   /* the verdict, in words rather than trading shorthand. `blurb` is the plain
      sentence under the headline; `dir` says which way the evidence leans. */
   const a=Math.abs(composite); let tier,label,blurb,dir=composite>0?"up":"down";
@@ -1256,7 +1356,7 @@ function computeSignal(){
   const size=tier===0?0:Math.max(0,Math.floor(sizeRaw*(tier===1?.34:tier===2?.67:1)));
 
   return {t,sess,factors:F,composite,conf,gates,tier,label,blurb,dir,size,stop,mult,
-          instr:I,px:nq,useMicro,cover,opt,dayMove,pricedToday,
+          instr:I,px:nq,useMicro,cover,opt,dayMove,pricedToday,shape,
           next:nx,tape,contract:I.kind==="future"?frontMonth(t,I):I.n};
 }
 
@@ -1622,6 +1722,60 @@ const contractName=(I,micro,n)=>{
 };
 
 /* ------------------------------------------------------------ VERDICT */
+
+/* The day-shape panel. Everything it says is in plain words and everything it
+   claims is attributed to the sample it came from, because the whole point of
+   it is to be believed exactly as far as it deserves and no further. */
+function shapePanel(s){
+  const sh=s.shape; if(!sh) return "";
+  const I=s.instr, pcx=v=>Math.round(v*100)+"%";
+  const big=sh.band==="outsized";
+  const way=sh.dir==="up"?"above":"below";
+  let h='<div class="shape'+(big?" big":"")+'">';
+
+  if(sh.phase==="session"){
+    h+='<h3>How far today has already travelled</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' where it finished yesterday. '+
+       'This market normally covers '+fmt(sh.typical,2)+'% in a whole day, averaged over its last '+
+       sh.lookback+' sessions.</p>'+
+       '<p>US shares are open, so this is the day’s travel and not the gap it started with. '+
+       'The pre-open figures are not quoted here — they were measured at 9:00 am, and they would be '+
+       'describing something that has already half happened.</p>';
+  } else if(sh.phase==="early"){
+    h+='<h3>'+(big?"Shaping up to be a big day":"Nothing unusual about the overnight so far")+'</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day, so far</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' yesterday’s close, against the '+
+       fmt(sh.typical,2)+'% it normally covers in a whole day.</p>'+
+       '<p>It is still early and the gap is not finished forming. The track record below is measured at '+
+       '9:00 am New York, so come back then before reading anything into this.</p>';
+  } else {
+    h+='<h3>'+(big?"Today is shaped like a big day":"Today is shaped like "+esc(sh.label))+'</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' yesterday’s close and US shares '+
+       'have not opened yet. This market normally covers '+fmt(sh.typical,2)+'% in a whole day, averaged '+
+       'over its last '+sh.lookback+' sessions.</p>';
+    const o=sh.odds;
+    if(o){
+      h+='<p>Of the '+o.n+' days in our sample that looked like this at 9:00 am:</p>'+
+         '<div class="odds">'+
+         '<div><b>'+pcx(o.big)+'</b><i>finished more than 1.5% from yesterday, either way '+
+           '('+pcx(sh.base.big)+' of all days)</i></div>'+
+         '<div><b>'+pcx(o.up)+'</b><i>finished more than 1.5% up ('+pcx(sh.base.up)+' of all days)</i></div>'+
+         '<div><b>'+pcx(o.down)+'</b><i>finished more than 1.5% down ('+pcx(sh.base.down)+' of all days)</i></div>'+
+         '</div>'+
+         '<p class="blunt">This is a warning about how far today could travel. It is not a reason to buy '+
+         'or to sell. On those same '+o.n+' days the move from 9:00 am to the close averaged '+
+         sgn(o.rest)+'% — so someone who read a start like this as a signal and acted on it at 9:00 am '+
+         'lost money on average. What it should change is how wide your stop is, how much you buy, and '+
+         'whether you are sitting at the screen at all. Not which way you lean.</p>';
+    }
+  }
+  h+='<p style="color:var(--ink-3);font-size:11px">Measured over '+esc(sh.sample)+'. '+
+     'Frequencies in one sample of one market, not a forecast.</p></div>';
+  return h;
+}
+
 R.signal=function(b){
   const s=state.signal; if(!s){b.innerHTML="";return;}
   const dirc=s.tier===0?"stand":(s.composite>0?"l":"s");
@@ -1638,6 +1792,8 @@ R.signal=function(b){
      '<div class="note" style="margin-top:7px;color:var(--ink-2)">'+esc(s.blurb)+'</div>'+
      '<div class="note" style="margin-top:4px">The score runs from &#8722;100 (everything points down) to +100 '+
      '(everything points up). The percentage next to it is how much the tool trusts its own reading right now.</div></div>';
+
+  h+=shapePanel(s);
 
   if(s.gates.length) for(const g of s.gates)
     h+='<div class="gate"><b>&#9888;</b><div><b>'+esc(g.t)+'</b> &#8212; '+esc(g.d)+'</div></div>';
@@ -2104,6 +2260,23 @@ function buildPrompt(){
        (q[I.k].pct>=q[I.bench].pct?"ahead":"behind")+")");
   push("");
 
+  if(s.shape){
+    const sh=s.shape, pcx=v=>Math.round(v*100)+"%";
+    push("## The size of today, which is a separate question from its direction");
+    push("- "+I.lab+" is "+fmt(Math.abs(sh.gapPct),2)+"% "+(sh.dir==="up"?"above":"below")+
+         " yesterday's close, which is **"+fmt(sh.mult,1)+" times** the "+fmt(sh.typical,2)+
+         "% it normally covers in a whole day (mean absolute daily move, last "+sh.lookback+" sessions).");
+    push("- Before the bell that reads as "+sh.label+"; right now the tool is in its \""+sh.phase+"\" phase.");
+    if(sh.odds)
+      push("- Of "+sh.odds.n+" days in the sample that looked like this at 9:00 am, "+pcx(sh.odds.big)+
+           " finished more than 1.5% from the previous close (against "+pcx(sh.base.big)+" of all days): "+
+           pcx(sh.odds.up)+" up, "+pcx(sh.odds.down)+" down. On those same days the move from 9:00 am to "+
+           "the close averaged "+sgn(sh.odds.rest)+"%, so this is a warning about range and not a reason "+
+           "to buy or sell.");
+    push("- Sample: "+sh.sample+". Frequencies, not a forecast.");
+    push("");
+  }
+
   push("## Prices worth watching, and how far today's "+fmt(nq,2)+" is from each");
   for(const [n,v] of [["Yesterday's high",L.pdh],["Overnight high",L.onh],["First-hour high",L.ibh],
                       ["Today's average price",L.vwap],["Yesterday's close",L.pdc],["First-hour low",L.ibl],
@@ -2437,6 +2610,15 @@ function paintChrome(){
        '<i>'+esc(q.lab)+'</i><b>'+fmt(q.last,q.d)+'</b>'+
        '<span class="'+cls(good)+'">'+sgn(q.pct)+'%</span></span>';
   }
+  /* The one thing that has to be visible without opening anything: a day that
+     is shaped unusually large. It says nothing about direction, so the chip
+     carries a size and the word "normal" and no colour that means up or down. */
+  if(s.shape&&s.shape.band==="outsized")
+    h+='<span class="tk" title="'+esc(s.instr.lab+" has "+(s.shape.phase==="session"?"travelled":"gapped")+" "+
+         fmt(s.shape.mult,1)+" times what it normally covers in a whole day. A warning about how far today "+
+         "could go \u2014 not about which way.")+'">'+
+       '<i>DAY</i><b style="color:var(--warn)">'+fmt(s.shape.mult,1)+'&#215;</b>'+
+       '<span style="color:var(--ink-3)">normal</span></span>';
   h+='<span class="tk" title="The overall reading, from −100 (down) to +100 (up), and how sure the tool is">'+
      '<i>SCORE</i><b class="'+cls(s.composite)+'">'+(s.composite>0?"+":"")+s.composite+
      '</b><span style="color:var(--ink-3)">'+s.conf+'%</span></span>';
@@ -2482,6 +2664,15 @@ function loadSnapshot(snap){
     market.levels=market.allLevels[state.cfg.market]||market.levels;
   }
   if(snap.options&&typeof snap.options==="object") market.options=snap.options;
+  if(snap.typical&&typeof snap.typical==="object"){
+    /* What a day normally moves, per market. A market the feed could not work
+       one out for is left absent, exactly as a missing VWAP is: the day-shape
+       reading then does not appear at all, rather than appearing measured
+       against a number nobody computed. */
+    market.typical={};
+    for(const k in snap.typical)
+      if(Number.isFinite(snap.typical[k])&&snap.typical[k]>0) market.typical[k]=snap.typical[k];
+  }
   if(snap.levels&&!snap.instrumentLevels){
     /* A live feed that cannot compute a level (no RTH bars yet, so no VWAP and
        no initial balance) must leave it empty rather than fall back to what the

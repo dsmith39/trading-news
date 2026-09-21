@@ -36,3 +36,11 @@ export const googleNews = q =>
 export const chartUrl = (sym, range = "2d", interval = "5m") =>
   "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) +
   "?range=" + range + "&interval=" + interval + "&includePrePost=true";
+
+/* Daily bars, for the one thing five-minute bars over two days cannot answer:
+   what a day normally moves in this market. Three months is enough for the
+   twenty completed sessions the day-shape reading wants, with room for
+   holidays. No pre/post flag - a daily bar has no such thing. */
+export const dailyUrl = (sym, range = "3mo") =>
+  "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) +
+  "?range=" + range + "&interval=1d";

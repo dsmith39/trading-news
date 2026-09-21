@@ -9,6 +9,189 @@ records a decision, a constraint, or a defect; a typo fix is not worth an entry.
 
 ---
 
+## Session 2 — 21 September 2026
+
+The Nasdaq gained 2.96% and the console said nothing about it beforehand. This
+session works out what was knowable at 9:00 am, ships the reading that says it,
+and fixes the scorer defect the day exposed.
+
+### What happened, from the tool's own record
+
+`history.json` had the whole thing. At 09:20 ET, ten minutes before the cash
+open:
+
+| | |
+|---|---|
+| Nasdaq | +1.07% (S&P +0.67%, so NQ leading by 0.40pp) |
+| Bitcoin | **+4.95%** — the move started around 04:40 ET |
+| Crude | −3.28% |
+| 10-year yield | −0.62%, breaking under 5.00% at 08:40 |
+| Fear gauge | **+0.34%** |
+
+Every twenty-four-hour market pointed the same way. The one that did not was
+the VIX — and the VIX is what the score's "how brave the market feels" factor
+reads. It is a cash-session index, so before the bell it is yesterday's number.
+The composite at 09:20 was around +15: below `minScore`, verdict "no clear
+signal". The tool was not wrong so much as not asked the right question.
+
+### What the six factors cannot answer
+
+Every one of them is a reading of the moment, on a −100…+100 direction scale.
+Not one says anything about the **size** of the day being walked into. The only
+thing in the console that speaks to size at all is the "it has already moved
+more than was priced in" gate — which fires after the move, to say you are
+late. There was nothing that fired before it.
+
+### The study, and the result that shaped the feature
+
+Two years of hourly bars, 454 Nasdaq sessions (Apr 2024 – Sep 2026), reading
+taken at 9:00 am ET from the 8:00 am bar's close. `npm run dayshape:study`
+re-derives all of it.
+
+**Direction from 9:00 am is not predictable.** Correlation of the overnight gap
+with the 9:00 am → close move: −0.036. Bitcoin's overnight move: 0.005. Crude:
+−0.007. Nothing. After a big gap up the rest of the day averaged **−0.40%** and
+was positive 49% of the time — a coin flip with a losing mean.
+
+**The size of the day is.** Normalise the gap by what the market has actually
+been moving (`z` = gap ÷ mean absolute daily move over the previous twenty
+sessions) and the sort holds:
+
+| band | n | finished >1.5% either way | up | down | 9am→close |
+|---|---|---|---|---|---|
+| every session | 454 | 21% | 9% | 11% | −0.04% |
+| \|z\| 0–0.5 | 240 | 12% | 5% | 7% | +0.05% |
+| \|z\| 0.5–1 | 128 | 23% | 11% | 12% | +0.01% |
+| \|z\| ≥ 1 | 86 | **42%** | 17% | 24% | −0.37% |
+| …of those, gap up | 51 | 33% | **29%** | 4% | −0.40% |
+| …of those, gap down | 35 | 54% | 0% | **54%** | −0.32% |
+
+Today's z was **1.66** at 09:20 (gap +1.07%, typical 0.65%). It finished 4.6×
+a typical day.
+
+The raw gap in percent does **not** work — bucketing by unnormalised gap size
+gave a much weaker sort, because 1% means something different in a calm week
+and a violent one. Dividing by the trailing twenty sessions is what makes one
+threshold portable, and it is the whole reason the feed now pulls daily bars.
+
+### What shipped
+
+**A day-shape reading** (`feed/dayshape.mjs`, plus a byte-identical block in
+the page). It reports the gap as a multiple of a normal day, sorts it into
+ordinary / livelier / outsized, and quotes the table above.
+
+Four decisions in it are the point of the thing:
+
+- **It is not a seventh factor.** Folding a range predictor into a score that
+  means direction would make the score loudest on exactly the days it knows
+  least about the way. It sits in its own panel, outside the composite.
+- **The track record is quoted only between 8:00 and 9:30 am**, the window it
+  was measured in. Overnight the gap is still forming; after the bell the same
+  number is the day's travel rather than its gap, and quoting 9:00 am odds
+  against a day that is half over would be describing the past as a forecast.
+- **The panel says outright that this is a bad moment to buy.** In as many
+  words: the average move from 9:00 am to the close after a start like this was
+  −0.40%, so someone who read it as a signal lost money on average. A panel
+  showing "+1% gap, 3× lift" and nothing else reads as a buy recommendation to
+  everybody including its author.
+- **No reading without a measurement.** A market whose daily bars did not come
+  back gets no `typical`, so the panel and the header chip do not appear at
+  all. Verified in a browser against a feed with the field stripped, a feed
+  carrying it for one other market, and no feed at all.
+
+**A scorer defect the day exposed.** Three of the headlines that explained the
+rally were scored *negative*:
+
+```
+-30  Treasury yields ease as global borrowing costs tumble
+-46  U.S. Treasury yields ease on crude pull-back; rate hike bets stay
+-30  Oil prices tumble back below $100 per barrel
+```
+
+`LEX_EQ` matches `tumble|plunge|slump|sinks|craters` with no idea what is
+falling. When the thing falling is a yield or a barrel of oil, that is bullish
+for a long-duration index, and the lexicon read it upside down on the exact
+headlines that mattered most.
+
+The fix is a subject guard in the shared scorer block: a headline that names a
+macro price (`yields`, `treasury`, `borrowing costs`, `oil`, `crude`, `dollar`,
+`gold`…) and names nothing equity at all (`stock`, `shares`, `nasdaq`, `index`,
+`earnings`…) has its equity channel silenced. Plus the missing mirror of
+`yields surge`: `yields ease|fall|drop|retreat` at +46, and `borrowing costs
+ease|fall` at +40.
+
+Deliberately, the guard sends a headline to **no reading rather than the right
+reading**. A 0 in this tool means "no phrase matched, judge it yourself", which
+is a far better place to land than confidently inverted. After the fix:
+
+```
++62  Treasury yields ease as global borrowing costs tumble
++77  Stock Market Today: Dow Rallies 450 Points As Oil Prices, Treasury Yields Fall
+  0  Oil prices tumble back below $100 per barrel
+-30  Nasdaq 100 Forecast: NDX slumps on AI warning     (unchanged — correctly bearish)
+-30  Oracle's Co-CEOs… but Stock Plunges 50%           (unchanged — correctly bearish)
+```
+
+### Traps found this round
+
+- **Today's bar poisons the yardstick.** `typical` is the mean absolute daily
+  move over the previous twenty sessions, and Yahoo's daily series includes
+  today's unfinished bar. Leaving it in divides the gap by an average that
+  already contains the outsized day being measured — so the loudest days read
+  quietest, and the reading fails precisely when it is needed. `dailyCloses()`
+  drops it, and `tools/check-dayshape.mjs` builds a 40-bar series ending in a
+  10% spike and asserts the spike cannot set the yardstick it is judged
+  against. Same shape as the forward-return rules in `feed/history.mjs`: the
+  error that flatters is the error to write a test for.
+- **Day-of-month is not a date.** `etOf()` returns `{min, day}` and `levelsFrom()`
+  compares `day` to tell today from yesterday, which is fine across two days of
+  five-minute bars. Daily bars span three months, where two bars share a day
+  number — so the "is this today's bar" test needed a full ET date. Added
+  `etDate()` rather than widening `etOf()`, because `levelsFrom()` is correct as
+  it stands and did not need touching.
+- **Two Yahoo sequences in one `Promise.all` is not politeness.** `marketData()`
+  spaces its calls 220 ms apart because the chart endpoint rate-limits. Putting
+  `typicals()` in the same `Promise.all` would have halved that gap against the
+  same host. It runs after instead: 5.2 s of wall clock for sixteen symbols,
+  against a 90-second function timeout and a ~20 s run.
+- **The drift check needed a list, not a sibling.** A second shared block meant
+  either a near-copy of `check-scorer.mjs` or one script taking a list.
+  `tools/check-shared.mjs` takes a list and covers both.
+
+### Verified, not assumed
+
+The CI checks prove things parse, and none of the above would have been caught
+by them. So, in a real browser (Playwright, Chromium) against the live
+`feed.json` from the site, with the clock pinned to both 08:45 and 15:36 ET:
+
+- the panel renders in both phases with the right copy, and quotes the odds in
+  the pre-open one only
+- the header ticker grows a `DAY 4.6× normal` chip
+- no reading, no panel and no chip when `typical` is missing, partial, or the
+  feed is absent entirely — and no console errors in any of those
+- `npm run dayshape:study` reproduces every shipped constant exactly
+
+The only failing request in the browser is Google Fonts, blocked by this
+sandbox's TLS proxy. Pre-existing and unrelated.
+
+### Still open
+
+- **The score is one number for sixteen markets.** The lexicon is NQ-centric —
+  `tariff` at −36 is a statement about the Nasdaq — but a headline's score is
+  attached unchanged to every market it touches. "Oil prices tumble" scoring
+  bullish would be right for NQ and backwards for crude. That is why the oil
+  direction patterns were *not* added and the guard just silences instead: the
+  fix is a per-market sign, not more words in the list.
+- **Nothing measures the day-shape reading yet.** It is not written to
+  `history.json`, so there is no scoreboard on it the way there is on the
+  scorer. The calibration is re-derivable on demand, which is not the same
+  thing as being tracked live.
+- The reading is calibrated on the Nasdaq and shown for all sixteen markets.
+  `npm run dayshape:study <market>` will derive another market's table; none
+  has been shipped.
+
+---
+
 ## Session 1 — 18 September 2026
 
 Built the whole thing, from empty repository to a live site on a custom domain

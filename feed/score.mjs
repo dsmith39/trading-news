@@ -33,6 +33,8 @@ const LEX_MACRO=[
   [/disinflation|price pressures ease/i,50],[/soft landing/i,40],[/liquidity injection|stimulus/i,44],
   [/inflation (hot|accelerat|rise|jump|firm)/i,-58],[/(hotter|firmer|above) (than )?(expected|forecast|consensus)/i,-52],
   [/rate hike|hikes? rates?|hawkish|higher for longer/i,-64],[/yields? (surge|spike|jump|climb)/i,-46],
+  [/yields? (ease|easing|fall|fell|drop|slip|retreat|tumble|decline)/i,46],
+  [/borrowing costs? (ease|easing|fall|drop|tumble|decline)/i,40],
   [/dollar (surge|spike|strength)/i,-32],[/recession|contraction|hard landing/i,-44],
   [/credit (stress|event|spread widen)/i,-50],[/debt ceiling|shutdown|downgrade of us/i,-34],
   [/auction (tails?|weak|poor)/i,-30],[/jobs? (report )?(blowout|strong|beats)/i,-26],
@@ -43,6 +45,19 @@ const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i
   ["AVGO",/\bbroadcom\b|\bavgo\b/i,.12],["META",/\bmeta\b|\bfacebook\b/i,.10],
   ["GOOGL",/\balphabet\b|\bgoogle\b/i,.11],["TSLA",/\btesla\b|\btsla\b/i,.09],
   ["AMD",/\bamd\b/i,.05],["NFLX",/\bnetflix\b/i,.04]];
+/* Words for a price falling mean opposite things depending on whose price it
+   is, and the equity lexicon had no way of knowing. On 21 September 2026 the
+   Nasdaq gained 2.96% on falling yields and falling crude, and three of the
+   headlines that explained it were scored NEGATIVE - "Treasury yields ease as
+   global borrowing costs tumble" came out at -30 on the word "tumble", with
+   nothing in the sentence about a share price at all.
+   So the equity channel is silenced on a headline that names a macro price and
+   names nothing equity at all. It drops to no reading rather than to the right
+   reading, which is the honest outcome: 0 here means "no phrase matched, judge
+   it yourself", and that is far better than confidently inverted. */
+const EQ_SUBJECT=/\b(stocks?|shares?|equit(y|ies)|nasdaq|ndx|s&p|dow|russell|index|indexes|indices|futures|etf|earnings|guidance|revenue|profits?|compan(y|ies)|shareholders?)\b/i;
+const MACRO_SUBJECT=/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|oil|crude|brent|wti|gasoline|dollar|gold|bullion)\b/i;
+
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
@@ -50,6 +65,7 @@ function scoreHeadline(text,regime){
   const s=String(text||""); let eq=0,mac=0,hits=[];
   for(const [re,w] of LEX_EQ)   if(re.test(s)){eq+=w; hits.push([re.source.slice(0,28),w]);}
   for(const [re,w] of LEX_MACRO)if(re.test(s)){mac+=w; hits.push([re.source.slice(0,28),w]);}
+  if(eq&&!EQ_SUBJECT.test(s)&&MACRO_SUBJECT.test(s)){eq=0;hits.push(["macro subject, not equity",0]);}
   const negated=/\bnot\b|\bdenies\b|\bdespite\b|\bfails to\b/i.test(s);
   if(negated){eq*=-.55;mac*=-.55;}
   if(regime==="inverse") mac=-mac;                      /* good news is bad news */

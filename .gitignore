@@ -3,3 +3,4 @@ data/feed.json
 .DS_Store
 data/history.json
 history.json
+os/feed.json

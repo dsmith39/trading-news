@@ -55,6 +55,8 @@ feed/core.mjs          RSS parsing, quote pulls, session-level derivation
 feed/sources.mjs       source registry and endpoints
 feed/instruments.mjs   the sixteen markets, and what drives each of them
 feed/score.mjs         the headline scorer - a second copy of the page's block
+feed/dayshape.mjs      the pre-open size reading - also a second copy of a page block
+feed/dayshape-study.mjs  local CLI -> where that reading's numbers come from
 feed/history.mjs       the scorer's track record: prices in, forward returns out
 feed/fetch-news.mjs    local CLI -> data/feed.json + data/history.json
 feed/score-report.mjs  local CLI -> what the scorer has been worth
@@ -73,17 +75,25 @@ Before pushing:
 node -e 'const fs=require("fs");const m=fs.readFileSync("os/index.html","utf8").match(/<script>([\s\S]*)<\/script>/);fs.writeFileSync("/tmp/os.js",m[1])' && node --check /tmp/os.js
 node --check feed/core.mjs && node --check aws/lambda/feed/index.mjs
 bash -n aws/deploy.sh
-node tools/check-scorer.mjs    # the page's scorer and feed/score.mjs still match
+node tools/check-shared.mjs    # the page's copies of the shared blocks still match
 node tools/check-history.mjs   # the forward-return bookkeeping still holds
+node tools/check-dayshape.mjs  # the day-shape reading still refuses to flatter itself
 npm run serve      # drop a data/feed.json beside os/ and it behaves as deployed
 ```
 
 `check.yml` runs exactly these. Most of them prove things **parse** — they do not
 catch runtime or environment behaviour, which is where every real defect here has
-come from. The two in `tools/` are the exceptions and the only behavioural checks
-in the repo: they guard the places where being wrong leaves no trace, a scorer
-that has drifted out of step with the page and a forward return measured from the
-wrong moment. Add to them rather than starting a framework.
+come from. The three in `tools/` are the exceptions and the only behavioural
+checks in the repo: they guard the places where being wrong leaves no trace — a
+shared block that has drifted out of step with the page, a forward return
+measured from the wrong moment, and a day-shape reading sized against a yardstick
+that already knows how the day went. Add to them rather than starting a
+framework.
+
+A change to the page that touches a shared block is easiest to get right by
+editing the module and copying the block over wholesale, rather than typing the
+same edit twice — `check-shared.mjs` compares them byte for byte and will not
+forgive a stray space.
 
 ## Invariants worth keeping
 
@@ -98,6 +108,13 @@ wrong moment. Add to them rather than starting a framework.
   near it. Both rules cost readings. Both exist because breaking either makes
   the scorer look better than it is, and a scoreboard that cheats is worse than
   no scoreboard.
+- **Size and direction are different questions, and must not share a number.**
+  The six factors score direction. The day-shape reading scores how far today is
+  likely to travel, and the evidence says it carries essentially no directional
+  information at all (gap against rest-of-day correlates −0.04). It therefore
+  sits outside the composite, and the panel states outright that the average
+  move after an outsized gap up was a loss. Folding it in would make the score
+  loudest on exactly the days it knows least about the way.
 - **The score is not AI.** Headline sentiment is a keyword lexicon split into a
   rates channel and a risk channel; the composite is a weighted sum. Only the
   Brief app involves a model, and it only assembles a prompt for you to paste.
@@ -134,6 +151,15 @@ Cost is effectively zero — it is inside the perpetual free tiers.
   and `"dow"` inside "down" mis-attributed a large share of the wire before
   `topicHit()` existed. Anything matching headline text belongs in the shared
   scorer block, where the drift check can see it.
+- **A yardstick must not contain the thing it measures.** "A typical day" is the
+  mean absolute daily move over the previous twenty sessions, and Yahoo's daily
+  series includes today's unfinished bar. Leaving it in divides an outsized gap
+  by an average that already contains it, so the reading goes quiet exactly when
+  it should fire. `dailyCloses()` drops today's bar; `check-dayshape.mjs` proves
+  a 10% spike cannot set the yardstick it is judged against.
+- **`etOf()` returns a day-of-month, not a date.** Fine for `levelsFrom()`, which
+  only ever compares two adjacent days of five-minute bars. Not fine for three
+  months of daily bars, where two bars share a day number — use `etDate()`.
 - **Never update this stack blind — use a change set and read every line of it.**
   Two things hide there. `FeedFunction` carries a placeholder `ZipFile` in the
   template while the real package is pushed afterwards by `deploy.yml`, so an
