@@ -13,6 +13,7 @@ import path from "node:path";
 import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
 import { appendPull, EMPTY } from "./history.mjs";
+import { shapesFrom } from "./dayshape.mjs";
 
 const OUT = path.join(process.cwd(), "data", "feed.json");
 const HIST = path.join(process.cwd(), "data", "history.json");
@@ -35,10 +36,11 @@ try {
     if (e.code !== "ENOENT") throw e;
     prev = EMPTY;
   }
-  const hist = appendPull(prev, snap, scoreAll(snap.headlines));
+  const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
   await fs.writeFile(HIST, JSON.stringify(hist));
   console.error("wrote " + path.relative(process.cwd(), HIST) +
-    "  (" + hist.px.length + " pulls, " + hist.hl.length + " headlines scored)");
+    "  (" + hist.px.length + " pulls, " + hist.hl.length + " headlines scored, " +
+    hist.ds.length + " day-shape readings)");
 } catch (e) {
   console.error("history not updated — " + e.message);
 }

@@ -131,9 +131,19 @@ of the day is −0.04. What an outsized reading should change is your stop, your
 size, and whether you are at the screen at all.
 
 ```bash
-npm run dayshape:study          # re-derive the whole table from public data
-npm run dayshape:study -- es    # or for another market
+npm run dayshape:study            # re-derive the whole table from public data
+npm run dayshape:study -- es      # or for another market
+npm run dayshape:study -- --live  # what the tool's own readings have been worth
 ```
+
+The last one is the scoreboard. Every weekday between 8:00 and 9:30am the feed
+writes down what it saw — one row per market per session, the first pull in the
+window and no later one, because a reading taken at 9:20 has already drifted
+towards the answer. How the day finished is **derived from the price track**
+rather than stored, exactly as forward returns are, so the threshold for "an
+outsized day" can be changed later without re-collecting a month of sessions. A
+session whose last recorded price is still inside the pre-open window is left
+out entirely rather than counted as calm.
 
 The numbers above are frequencies in one sample of one market over two and a
 bit years. They are not a forecast and the page does not present them as one. A

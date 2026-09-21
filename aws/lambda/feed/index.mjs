@@ -15,6 +15,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3
 import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
 import { appendPull, EMPTY } from "./history.mjs";
+import { shapesFrom } from "./dayshape.mjs";
 
 const s3 = new S3Client({});
 const KEY = process.env.FEED_KEY || "feed.json";
@@ -45,7 +46,7 @@ async function recordHistory(snap) {
     prev = EMPTY;
     console.log("no history yet — starting one");
   }
-  const hist = appendPull(prev, snap, scoreAll(snap.headlines));
+  const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
   await s3.send(new PutObjectCommand({
     Bucket: process.env.SITE_BUCKET,
     Key: HIST_KEY,
@@ -54,7 +55,8 @@ async function recordHistory(snap) {
     /* Nothing reads this in a hurry, and it is large. */
     CacheControl: "public, max-age=600, must-revalidate"
   }));
-  return hist.px.length + " pulls, " + hist.hl.length + " headlines on record";
+  return hist.px.length + " pulls, " + hist.hl.length + " headlines, " +
+         hist.ds.length + " day-shape readings on record";
 }
 
 export const handler = async () => {

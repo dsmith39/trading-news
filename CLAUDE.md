@@ -57,7 +57,7 @@ feed/instruments.mjs   the sixteen markets, and what drives each of them
 feed/score.mjs         the headline scorer - a second copy of the page's block
 feed/dayshape.mjs      the pre-open size reading - also a second copy of a page block
 feed/dayshape-study.mjs  local CLI -> where that reading's numbers come from
-feed/history.mjs       the scorer's track record: prices in, forward returns out
+feed/history.mjs       the track record: prices in, forward returns and day shapes out
 feed/fetch-news.mjs    local CLI -> data/feed.json + data/history.json
 feed/score-report.mjs  local CLI -> what the scorer has been worth
 aws/stack.yaml         S3 + CloudFront + DNS + scheduled Lambda + CI role

@@ -134,6 +134,39 @@ at all. **A passing test whose premise has moved is worse than no test** — it
 reports on something other than what it claims.
 
 
+### 3. The day-shape reading had no scoreboard
+
+Re-derivable from Yahoo on demand is not the same as tracked. It now keeps its
+own record, in the shape the repository already uses for the scorer: **inputs
+stored, outcomes derived**.
+
+`history.json` gains `ds` — one row per market per session, holding the gap,
+the typical day it was measured against, the band and the previous close. How
+the day finished is worked out from the price track whenever asked, so "an
+outsized day" can be redefined later without re-collecting anything.
+
+Three rules, each of which would otherwise flatter the reading:
+
+- **Only in the 8:00–9:30am window**, which is where the calibration was
+  measured. A reading logged at 2:00pm is the day's travel rather than its gap.
+- **The first pull in that window wins.** The feed runs every ten minutes, so
+  nine pulls see it; letting the last one overwrite would record a gap that had
+  spent ninety minutes drifting towards the answer.
+- **An unfinished session is left out, not counted as calm.** If the last price
+  on record for a day is still inside the pre-open window, there is no outcome
+  yet. Counting it as "not a big day" would make every session the feed stopped
+  watching look quiet.
+
+The previous close is stored *with the reading* rather than looked up later,
+so the outcome cannot drift onto a different reference price.
+
+`npm run dayshape:study -- --live` prints it beside the shipped calibration —
+a back-test on public bars and the tool's own score on its own readings,
+measuring the same thing from opposite ends. A real divergence between them
+would be a finding. It currently prints "no finished sessions yet", which is
+the honest answer, plus the reason.
+
+
 ---
 
 ## Session 2 — 21 September 2026

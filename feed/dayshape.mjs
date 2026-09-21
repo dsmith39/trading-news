@@ -111,3 +111,47 @@ export function typicalMove(closes) {
   if (last.length < 10) return null;
   return Math.round((last.reduce((a, b) => a + b, 0) / last.length) * 1000) / 1000;
 }
+
+/* ---- the live record ---------------------------------------------------- */
+
+/**
+ * Which part of the New York day a moment falls in, for the feed's own use.
+ *
+ * The page works this out from sessionOf(), which knows about holidays and the
+ * daily break and much else the feed does not need. These two only have to
+ * agree on one boundary — 8:00 to 9:30 am, the window the calibration was
+ * measured in — and the minutes below are copied from that function's `premkt`
+ * branch deliberately, so a reader comparing them sees the same numbers.
+ */
+const MINS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+  hour12: false, hour: "2-digit", minute: "2-digit", weekday: "short" });
+export function phaseAt(ts) {
+  const p = MINS.formatToParts(new Date(ts)).reduce((a, x) => (a[x.type] = x.value, a), {});
+  if (p.weekday === "Sat" || p.weekday === "Sun") return "closed";
+  const min = (+p.hour % 24) * 60 + +p.minute;
+  if (min >= 480 && min < 570) return "preopen";          // 08:00–09:30
+  if (min < 480 || min >= 1080) return "early";
+  return "session";
+}
+
+/**
+ * The readings worth writing down from one pull: every market with a gap and a
+ * typical day, taken in the pre-open window and nowhere else.
+ *
+ * Nowhere else because the calibration was measured at 9:00 am. A reading
+ * logged at 2:00 pm is the day's travel rather than its gap, and joining it to
+ * how the day finished would be scoring a forecast against something it had
+ * already watched happen.
+ */
+export function shapesFrom(snap) {
+  const t = snap?.ts || Date.now();
+  if (phaseAt(t) !== "preopen") return [];
+  const out = [];
+  for (const [k, q] of Object.entries(snap?.quotes || {})) {
+    const typical = snap?.typical?.[k];
+    if (!Number.isFinite(q?.last) || !Number.isFinite(q?.open) || !q.open) continue;
+    const sh = dayShape((q.last / q.open - 1) * 100, typical, "preopen");
+    if (sh) out.push({ k, gap: sh.gapPct, typical: sh.typical, z: sh.z, band: sh.band, pc: q.open });
+  }
+  return out;
+}

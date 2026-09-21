@@ -5,6 +5,7 @@
  *
  *     npm run dayshape:study              # the Nasdaq, two years of hourly bars
  *     npm run dayshape:study -- es 730    # another market, another window
+ *     npm run dayshape:study -- --live    # what the live record says so far
  *
  * The method, and the two places it would be easy to cheat:
  *
@@ -25,6 +26,60 @@ import { chartUrl } from "./sources.mjs";
 import { get } from "./core.mjs";
 import { byKey, INSTRUMENTS } from "./instruments.mjs";
 import { SHAPE_LOOKBACK, SHAPE_BANDS, SHAPE_DIR, SHAPE_BASE } from "./dayshape.mjs";
+import { dayShapeReport } from "./history.mjs";
+
+/* ---- what the live record says ------------------------------------------ */
+/* The study above is a back-test on public bars; this is the tool's own score
+   on its own readings, taken in the pre-open window and joined to how the day
+   finished. They measure the same thing from opposite ends, and the point of
+   printing them side by side is that a real divergence is a finding. */
+if (process.argv.includes("--live")) {
+  const at = process.argv.indexOf("--live");
+  const where = process.argv[at + 1] && !process.argv[at + 1].startsWith("--")
+    ? process.argv[at + 1] : "data/history.json";
+  const hist = JSON.parse(/^https?:\/\//.test(where)
+    ? await (await fetch(where)).text()
+    : await (await import("node:fs/promises")).readFile(where, "utf8"));
+  const r = dayShapeReport(hist);
+
+  console.log("\n" + where);
+  if (!r.rows.length) {
+    console.log("\nNo finished sessions with a pre-open reading yet.");
+    console.log("The feed writes one row per market per session, in the 8:00-9:30am window,");
+    console.log("and the outcome needs that session's closing price as well. A reading taken");
+    console.log("this morning reads tonight.\n");
+    process.exit(0);
+  }
+  console.log(r.rows.length + " finished readings over " + r.sessions + " session" +
+    (r.sessions === 1 ? "" : "s") + " and " + r.markets + " markets\n");
+
+  const pc = v => (v === null || v === undefined ? "  —" : (v * 100).toFixed(0).padStart(3) + "%");
+  const mv = v => (v === null || v === undefined ? "    —" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%");
+  const line = (lab, st, ship) => {
+    if (!st) return console.log("  " + lab.padEnd(24) + "   —   (nothing in this band yet)");
+    console.log("  " + lab.padEnd(24) + String(st.n).padStart(4) + "   " + pc(st.big) +
+      "   " + pc(st.up) + "   " + pc(st.down) + "     " + mv(st.rest).padStart(7) +
+      (ship ? "      shipped " + pc(ship.big) : ""));
+  };
+  console.log("  band                         n    big      up    down    9am->close   calibration");
+  console.log("  " + "-".repeat(78));
+  line("every reading", r.base, { big: SHAPE_BASE.big });
+  line("quiet", r.bands.quiet, SHAPE_BANDS[0]);
+  line("lively", r.bands.lively, SHAPE_BANDS[1]);
+  line("outsized", r.bands.outsized, SHAPE_BANDS[2]);
+  line("  of those, gap up", r.outsizedUp, SHAPE_DIR.up);
+  line("  of those, gap down", r.outsizedDown, SHAPE_DIR.down);
+
+  if (r.sessions < 20) {
+    console.log("\n  " + r.sessions + "/20 sessions. Far too few to compare against a 454-session");
+    console.log("  back-test — this is here to accumulate, not yet to read. One market on one");
+    console.log("  day is one observation, and the sixteen markets on any given day are not");
+    console.log("  sixteen independent ones.");
+  }
+  console.log();
+  process.exit(0);
+}
+
 
 const key = (process.argv[2] || "nq").toLowerCase();
 const days = +(process.argv[3] || 730);

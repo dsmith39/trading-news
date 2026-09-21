@@ -23,6 +23,8 @@
 /* Prices are cheap and the whole point, headlines are bulky and repeat. */
 export const PX_DAYS = 30;
 export const HL_DAYS = 14;
+/* One day-shape row per market per session, so a year of them is small. */
+export const DS_DAYS = 400;
 
 /** Minutes after the entry price at which the move is measured. */
 export const HORIZONS = [15, 60, 240];
@@ -31,7 +33,7 @@ export const HORIZONS = [15, 60, 240];
 const TOLERANCE_MIN = 25;
 
 const DAY = 86400e3;
-export const EMPTY = { v: 1, px: [], hl: [] };
+export const EMPTY = { v: 1, px: [], hl: [], ds: [] };
 
 /**
  * Fold one pull into the history. Returns a new object; never mutates `prev`,
@@ -41,10 +43,11 @@ export const EMPTY = { v: 1, px: [], hl: [] };
  * @param snap    the snapshot just built (needs ts and quotes)
  * @param scored  that pull's headlines, already through scoreAll()
  */
-export function appendPull(prev, snap, scored) {
+export function appendPull(prev, snap, scored, shapes) {
   const h = prev && Array.isArray(prev.px) && Array.isArray(prev.hl)
-    ? { v: 1, px: prev.px.slice(), hl: prev.hl.slice() }
-    : { v: 1, px: [], hl: [] };
+    ? { v: 1, px: prev.px.slice(), hl: prev.hl.slice(),
+        ds: Array.isArray(prev.ds) ? prev.ds.slice() : [] }
+    : { v: 1, px: [], hl: [], ds: [] };
   const t = snap.ts || Date.now();
 
   const p = {};
@@ -68,9 +71,23 @@ export function appendPull(prev, snap, scored) {
                 ms: r.ms || undefined, mk: r.mk });
   }
 
+  /* The pre-open day-shape reading, once per market per session. The feed runs
+     every ten minutes, so the window holds nine pulls; the first one to see a
+     market wins and the rest are ignored. Rewriting it at 9:20 with a gap that
+     had drifted since 8:00 would quietly move the reading towards the answer. */
+  const already = new Set(h.ds.map(r => r.d + "|" + r.k));
+  const day = dayOf(t);
+  for (const sh of shapes || []) {
+    if (already.has(day + "|" + sh.k)) continue;
+    already.add(day + "|" + sh.k);
+    h.ds.push({ d: day, k: sh.k, t, gap: sh.gap, typical: sh.typical, z: sh.z,
+                band: sh.band, pc: sh.pc });
+  }
+
   const now = t;
   h.px = h.px.filter(r => now - r.t <= PX_DAYS * DAY);
   h.hl = h.hl.filter(r => now - r.seen <= HL_DAYS * DAY);
+  h.ds = h.ds.filter(r => now - r.t <= DS_DAYS * DAY);
   return h;
 }
 
@@ -205,5 +222,87 @@ export function report(hist, horizons = HORIZONS) {
     days: new Set(all.map(r => dayOf(r.seen))).size,
     horizons: byHorizon,
     rows
+  };
+}
+
+/* ---- the day-shape reading's own track record --------------------------- */
+
+/** The last price row that falls on this New York day. */
+function closeOf(px, d) {
+  let last = null;
+  for (const row of px) if (dayOf(row.t) === d) last = row;
+  return last;
+}
+
+/**
+ * Join each pre-open day-shape reading to how that day actually finished.
+ *
+ * The outcome is derived from the price track rather than stored, for the same
+ * reason forward returns are: a horizon or a threshold can be changed after the
+ * fact without re-collecting a month of sessions, and no row is ever
+ * half-written.
+ *
+ * A session whose last recorded price is still inside the pre-open window has
+ * not finished and is left out entirely — counting a day as "not big" because
+ * the feed stopped watching at 9:10 would make every unfinished day look calm.
+ */
+export function dayShapeOutcomes(hist, bigPct = 1.5) {
+  const px = (hist?.px || []).slice().sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const r of hist?.ds || []) {
+    const end = closeOf(px, r.d);
+    if (!end || end.t <= r.t) continue;
+    if (phaseOfTs(end.t) === "preopen") continue;
+    const last = end.p?.[r.k];
+    if (!Number.isFinite(last) || !Number.isFinite(r.pc) || !r.pc) continue;
+    const full = (last / r.pc - 1) * 100;
+    /* What was still available after the reading, which is the number the
+       panel is blunt about. */
+    const atRead = r.pc * (1 + r.gap / 100);
+    out.push({ ...r, full, rest: (last / atRead - 1) * 100, big: Math.abs(full) > bigPct,
+               bigUp: full > bigPct, bigDown: full < -bigPct, closedAt: end.t });
+  }
+  return out;
+}
+
+/* Kept local so history.mjs does not import dayshape.mjs — the Lambda package
+   would still work either way, but the dependency only runs one direction and
+   it is worth keeping it that way. */
+const PHASE = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+  hour12: false, hour: "2-digit", minute: "2-digit" });
+function phaseOfTs(ts) {
+  const p = PHASE.formatToParts(new Date(ts)).reduce((a, x) => (a[x.type] = x.value, a), {});
+  const min = (+p.hour % 24) * 60 + +p.minute;
+  return min >= 480 && min < 570 ? "preopen" : "other";
+}
+
+/**
+ * What the live record says, in the same shape as the shipped calibration so
+ * the two can be put side by side. Counted in sessions, because that is the
+ * unit — one market on one day is one observation.
+ */
+export function dayShapeReport(hist, bigPct = 1.5) {
+  const rows = dayShapeOutcomes(hist, bigPct);
+  const stat = rs => rs.length ? {
+    n: rs.length,
+    big: rs.filter(r => r.big).length / rs.length,
+    up: rs.filter(r => r.bigUp).length / rs.length,
+    down: rs.filter(r => r.bigDown).length / rs.length,
+    rest: mean(rs.map(r => r.rest))
+  } : null;
+  const byMarket = {};
+  for (const r of rows) (byMarket[r.k] = byMarket[r.k] || []).push(r);
+  return {
+    rows,
+    sessions: new Set(rows.map(r => r.d)).size,
+    markets: Object.keys(byMarket).length,
+    base: stat(rows),
+    bands: {
+      quiet:    stat(rows.filter(r => r.band === "quiet")),
+      lively:   stat(rows.filter(r => r.band === "lively")),
+      outsized: stat(rows.filter(r => r.band === "outsized"))
+    },
+    outsizedUp:   stat(rows.filter(r => r.band === "outsized" && r.z > 0)),
+    outsizedDown: stat(rows.filter(r => r.band === "outsized" && r.z < 0))
   };
 }

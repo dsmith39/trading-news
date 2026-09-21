@@ -15,8 +15,10 @@
  *   - Producing a reading when nobody worked out what a typical day is would
  *     put a number on screen that no measurement stands behind.
  */
-import { dayShape, typicalMove, SHAPE_LOOKBACK, SHAPE_BANDS } from "../feed/dayshape.mjs";
+import { dayShape, typicalMove, shapesFrom, phaseAt,
+         SHAPE_LOOKBACK, SHAPE_BANDS } from "../feed/dayshape.mjs";
 import { dailyCloses } from "../feed/core.mjs";
+import { appendPull, dayShapeOutcomes, dayShapeReport, EMPTY } from "../feed/history.mjs";
 
 let failed = 0;
 const ok = (name, cond, extra) => {
@@ -108,6 +110,80 @@ ok("a zero typical move is not divided by", dayShape(1.2, 0, "preopen") === null
   ok("a big gap down rarely finished as a big day up", down.odds.up < down.odds.down, down.odds);
   ok("an outsized day beats the base rate it is quoted against",
      up.odds.big > up.base.big && down.odds.big > down.base.big);
+}
+
+/* --- the live record is taken in the window it was calibrated in --------- */
+{
+  /* 21 September 2026 was a Monday. 12:45 UTC is 08:45 New York. */
+  const preopen = Date.parse("2026-09-21T12:45:00Z");
+  const midday  = Date.parse("2026-09-21T17:00:00Z");
+  /* 03:00 UTC on the 22nd is 11:00pm on Monday the 21st in New York. Picking
+     the 21st instead lands on Sunday evening, which phaseAt calls "closed" —
+     correct, and not what this line is trying to show. */
+  const night   = Date.parse("2026-09-22T03:00:00Z");
+  const weekend = Date.parse("2026-09-19T12:45:00Z");
+  ok("8:45am New York is the pre-open window", phaseAt(preopen) === "preopen", phaseAt(preopen));
+  ok("1:00pm is not", phaseAt(midday) === "session", phaseAt(midday));
+  ok("11:00pm on a weekday is not", phaseAt(night) === "early", phaseAt(night));
+  ok("and the weekend is not", phaseAt(weekend) === "closed", phaseAt(weekend));
+
+  const snap = t => ({ ts: t, quotes: { nq: { last: 30200, open: 30000 },
+                                        cl: { last: 92, open: 95 },
+                                        gc: { last: 4400, open: 4400 } },
+                       typical: { nq: 0.65, cl: 2.1 } });
+  const inWindow = shapesFrom(snap(preopen));
+  ok("a pre-open pull yields readings", inWindow.length === 2, inWindow);
+  ok("and only for markets with a measured typical day",
+     inWindow.every(x => x.k !== "gc"), inWindow.map(x => x.k));
+  ok("the gap is against the previous close",
+     Math.abs(inWindow.find(x => x.k === "nq").gap - 0.67) < 0.01, inWindow[0]);
+  ok("the previous close is kept, so the outcome cannot be measured from a later one",
+     inWindow.find(x => x.k === "nq").pc === 30000);
+  ok("a midday pull yields none", shapesFrom(snap(midday)).length === 0);
+  ok("an overnight pull yields none", shapesFrom(snap(night)).length === 0);
+}
+
+/* --- one reading per market per session, and the first one wins ---------- */
+{
+  const t1 = Date.parse("2026-09-21T12:05:00Z");       // 08:05 New York
+  const t2 = Date.parse("2026-09-21T13:25:00Z");       // 09:25, still pre-open
+  const mk = (t, last) => ({ ts: t, quotes: { nq: { last, open: 30000 } },
+                             typical: { nq: 0.65 } });
+  let h = appendPull(EMPTY, mk(t1, 30100), [], shapesFrom(mk(t1, 30100)));
+  h = appendPull(h, mk(t2, 30900), [], shapesFrom(mk(t2, 30900)));
+  ok("nine pulls in the window still leave one reading", h.ds.length === 1, h.ds);
+  ok("and it is the first, not the one that had drifted towards the answer",
+     Math.abs(h.ds[0].gap - 0.33) < 0.01, h.ds[0]);
+  ok("appendPull without shapes leaves the record alone",
+     appendPull(h, mk(t2, 31000), []).ds.length === 1);
+}
+
+/* --- the outcome is derived from the price track, not stored ------------- */
+{
+  const pre = Date.parse("2026-09-21T12:45:00Z");
+  const close = Date.parse("2026-09-21T20:00:00Z");     // 4:00pm New York
+  const snap = { ts: pre, quotes: { nq: { last: 30300, open: 30000 } }, typical: { nq: 0.65 } };
+  let h = appendPull(EMPTY, snap, [], shapesFrom(snap));
+  ok("the reading was written", h.ds.length === 1, h.ds);
+
+  /* Still inside the window: the session has not finished. */
+  ok("an unfinished session is left out, not counted as calm",
+     dayShapeOutcomes(h).length === 0, dayShapeOutcomes(h));
+
+  h = appendPull(h, { ts: close, quotes: { nq: { last: 30900 } } }, []);
+  const o = dayShapeOutcomes(h);
+  ok("once the day has closed it reads", o.length === 1, o);
+  ok("the day's move is measured from the recorded previous close",
+     Math.abs(o[0].full - 3) < 0.01, o[0].full);
+  ok("and the rest of the day from the reading itself",
+     Math.abs(o[0].rest - 1.98) < 0.02, o[0].rest);
+  ok("3% is an outsized day", o[0].big && o[0].bigUp && !o[0].bigDown, o[0]);
+
+  const rep = dayShapeReport(h);
+  ok("the report counts sessions, not readings", rep.sessions === 1, rep.sessions);
+  ok("and files the reading under its band", rep.bands.outsized.n === 1, rep.bands);
+  ok("an outsized gap up is counted as such", rep.outsizedUp.n === 1 && rep.outsizedDown === null,
+     [rep.outsizedUp, rep.outsizedDown]);
 }
 
 console.log(failed ? "\n" + failed + " failed" : "\nall good");
