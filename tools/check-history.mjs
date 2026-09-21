@@ -6,8 +6,15 @@
  * gap in the price track quietly filled with the nearest bar, a headline
  * counted once per pull instead of once. Each of those makes the scorer look
  * better than it is, which is the one direction an error here must never go.
+ *
+ * The report itself turned out to be the worst offender of the lot, which is
+ * why the last block below is the longest. A hit rate with no stopped clock
+ * beside it, an average return with no drift beside it and a sample counted in
+ * correlated rows rather than days all pointed the same way: towards a scorer
+ * that looked like it worked on a day when everything went up.
  */
-import { appendPull, forwardReturns, report, EMPTY, HL_DAYS, PX_DAYS } from "../feed/history.mjs";
+import { appendPull, forwardReturns, report, EMPTY, HL_DAYS, PX_DAYS,
+         ENOUGH_DAYS, ENOUGH_HEADLINES } from "../feed/history.mjs";
 import { scoreAll, keyOf } from "../feed/score.mjs";
 
 let failed = 0;
@@ -106,6 +113,87 @@ ok("appendPull does not mutate its input", EMPTY.px.length === 0 && EMPTY.hl.len
      ["nq", "es", "rty", "ym"].every(k => nv.includes(k)), nv);
   ok("and not crude, gold or the Nikkei",
      !["cl", "gc", "nkd"].some(k => nv.includes(k)), nv);
+}
+
+/* --- the report may not flatter the scorer ------------------------------- */
+/* Every assertion here failed against the report as originally written. It
+   reported a 62.6% hit rate and a positive spread on live data where "always
+   say up" scored 78.2% and the bullish readings underperformed the drift. */
+{
+  const DAYMS = 86400e3;
+  /* A market that only ever rises, and a scorer with no idea which way it is
+     going: the readings alternate bullish and bearish regardless. */
+  const rise = (n, per) => {
+    let g = EMPTY, px = 20000;
+    for (let i = 0; i < n; i++) {
+      const t = T0 + i * 20 * MIN;
+      const bull = i % 2 === 0;
+      g = appendPull(g, pull(t, px), scoreAll(wire(
+        bull ? "Fed signals rate cut as inflation cools " + i
+             : "Tesla plunges after production halt " + i, t)));
+      px *= 1 + per / 100;
+    }
+    g = appendPull(g, pull(T0 + n * 20 * MIN, px), []);
+    return g;
+  };
+  const r = report(rise(12, 0.2), [15]);
+  const h = r.horizons[15];
+
+  ok("the drift the market provided is reported", h.drift > 0, h.drift);
+  ok("the stopped clock is reported", h.alwaysUp !== null, h.alwaysUp);
+  ok("on a market that only rises, \"always say up\" is perfect",
+     Math.abs(h.alwaysUp - 1) < 1e-9, h.alwaysUp);
+  ok("and it beats a coin-flip scorer", h.alwaysUp > h.hit, [h.alwaysUp, h.hit]);
+  ok("the bullish average is reported net of that drift",
+     Math.abs(h.bullExcess - (h.bull - h.drift)) < 1e-9, [h.bullExcess, h.bull, h.drift]);
+  ok("the bearish average is too",
+     Math.abs(h.bearExcess - (h.bear - h.drift)) < 1e-9, [h.bearExcess, h.bear, h.drift]);
+  /* The point of the spread: it is the one figure drift cannot inflate. */
+  ok("a scorer with no edge has a spread of zero however hard the market rises",
+     Math.abs(h.spread) < 1e-9, h.spread);
+  ok("even though its raw bullish average is positive", h.bull > 0, h.bull);
+}
+
+/* --- the sample is counted in headlines and days, not correlated rows ---- */
+{
+  /* One megacap headline reaches four index futures, so it writes four rows.
+     Counting those as four readings is how 60 headlines became "155" — and the
+     four move together, so they are nowhere near four observations. The pulls
+     here quote all four, which the single-market helper above deliberately
+     does not. */
+  const four = (t, v) => ({ ts: t, quotes: { nq: { last: v }, es: { last: v / 4 },
+                                             rty: { last: v / 8 }, ym: { last: v * 2 } } });
+  let g = appendPull(EMPTY, four(T0, 20000),
+    scoreAll(wire("Nvidia raises guidance, cites strong demand", T0)));
+  g = appendPull(g, four(T0 + 15 * MIN, 20200), []);
+  const h = report(g, [15]).horizons[15];
+  ok("one headline reaching four markets writes four rows", h.called === 4, h.called);
+  ok("but only one headline", h.headlines === 1, h.headlines);
+  ok("and only one day", h.days === 1, h.days);
+}
+{
+  /* Two headlines on two different New York days. */
+  const day2 = T0 + 26 * 3600e3;
+  let g = appendPull(EMPTY, pull(T0, 20000), scoreAll(wire("Fed signals rate cut as inflation cools", T0)));
+  g = appendPull(g, pull(T0 + 15 * MIN, 20200), []);
+  g = appendPull(g, pull(day2, 20200), scoreAll(wire("Tesla plunges after production halt", day2)));
+  g = appendPull(g, pull(day2 + 15 * MIN, 20100), []);
+  const h = report(g, [15]).horizons[15];
+  ok("two New York days are counted as two", h.days === 2, h.days);
+  ok("a per-day spread needs both a bullish and a bearish read that day",
+     h.byDay.length === 0, h.byDay);
+}
+
+/* --- and it says so when there is not enough of either ------------------- */
+{
+  let g = appendPull(EMPTY, pull(T0, 20000),
+    scoreAll([...wire("Fed signals rate cut as inflation cools", T0),
+              ...wire("Tesla plunges after production halt", T0)]));
+  g = appendPull(g, pull(T0 + 15 * MIN, 20200), []);
+  const h = report(g, [15]).horizons[15];
+  ok("a two-headline, one-day sample is not enough", h.enough === false, h);
+  ok("the bar is set in days as well as headlines",
+     ENOUGH_DAYS > 1 && ENOUGH_HEADLINES > 1, [ENOUGH_DAYS, ENOUGH_HEADLINES]);
 }
 
 /* --- unreadable history starts a fresh one rather than throwing ---------- */

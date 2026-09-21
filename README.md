@@ -135,17 +135,34 @@ npm run score:report -- --rows              # and the individual readings
 ```
 
 The number that matters is the **spread**: the average move after a bullish
-reading minus the average after a bearish one. A lexicon with no edge produces
-the same average either way and the spread sits on zero, however confident the
-headlines sound. Two rules keep that measurement from flattering itself — the
-entry is the moment the feed *saw* the headline, not the timestamp the publisher
-put on it, and a horizon with no price near it stays blank rather than reaching
-for the nearest bar.
+reading minus the average after a bearish one. It is the one figure that is fair
+without help, because whatever the market did on its own cancels out of a
+difference between two averages. A lexicon with no edge puts the spread on zero
+however confident the headlines sound.
 
-What it already says, on the first pull: the lexicon gives a non-zero reading to
-about **one headline in eight**. That is why the news factor's weight now scales
-with how much of the wire it could actually read, and it is the argument for
-replacing the lexicon rather than tuning it.
+Every other number in that report is printed with the baseline it has to beat,
+because without one they are all flattering:
+
+| the number | what it is printed against | why |
+|---|---|---|
+| hit rate | **"up, always"** — the stopped clock | On a day when everything rose, a scorer whose readings are mostly bullish scores a high hit rate for no reason. The first live run showed 62.6% against a stopped clock's 78.2%. |
+| average move after a reading | **the drift** — what doing nothing got | Same run: +0.474% after a bullish reading sounds like an edge until you notice the market itself drifted +0.513%. The reading *underperformed* holding. |
+| the sample size | **days, and distinct headlines** | One headline is recorded once per market it reaches, and those markets move together — the S&P and the Nasdaq correlate 0.84 on ten-minute moves. "155 readings" was 60 headlines. And everything seen on one day shares that day's drift, so a big trending session is one observation, not two hundred. |
+
+The report also prints the spread **one day at a time**, which removes each
+day's drift entirely rather than on average, and refuses to draw any conclusion
+below 20 days and 200 headlines.
+
+Three more rules keep the underlying measurement from flattering itself: the
+entry is the moment the feed *saw* the headline rather than the timestamp the
+publisher put on it, a horizon with no price near it stays blank rather than
+reaching for the nearest bar, and a headline is recorded once however many pulls
+repeat it.
+
+What it already says: the lexicon gives a non-zero reading to about **one
+headline in eight**. That is why the news factor's weight scales with how much
+of the wire it could actually read, and it is the argument for replacing the
+lexicon rather than tuning it.
 
 ### One setting matters more than all the others
 

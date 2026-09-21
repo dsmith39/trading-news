@@ -9,6 +9,65 @@ records a decision, a constraint, or a defect; a typo fix is not worth an entry.
 
 ---
 
+## Session 3 — 21 September 2026
+
+Four things the day-shape work surfaced but did not fix. Taken in order of how
+much everything else depends on them.
+
+### 1. The scoreboard was flattering the scorer
+
+The mechanism built last session specifically to keep the tool honest was the
+least honest thing in the repository. `npm run score:report` against the live
+history said:
+
+```
+240m   62.6% hit rate   spread +0.242%
+```
+
+which reads like an edge. It was not one:
+
+| | |
+|---|---|
+| "always say up" over the same rows | **78.2%** — the scorer was behind a stopped clock |
+| bullish readings, minus the market's own drift | **−0.040%** — they underperformed doing nothing |
+| "155 readings" | **60 headlines**, one row per market, on markets correlating 0.84 |
+| rows from a single day | **1,035 of 1,146** |
+
+69% of the readings were bullish and the market rose 0.51% over four hours. The
+hit rate was measuring that. The spread survived only because the bearish
+readings were worse still, which on one day is noise.
+
+The pooled **spread is the one figure that is fair by construction** — the
+drift cancels out of a difference of two means — and it was the only one being
+presented as trustworthy. Everything beside it needed a baseline. `report()`
+now carries:
+
+- `drift`, the mean return of every row over that horizon: what doing nothing got
+- `alwaysUp`, the share of rows that rose: the stopped clock the hit rate must beat
+- `bullExcess` / `bearExcess`, the averages net of drift
+- `headlines` and `days` — distinct, not rows
+- `byDay`, the spread computed inside each day, which removes that day's drift
+  entirely rather than on average, and shows how much the answer moves about
+- `enough`, false below 20 days and 200 headlines
+
+The CLI now prints "THE SCORER IS BEHIND THE STOPPED CLOCK" in those words when
+it is, and "NOT ENOUGH TO SAY ANYTHING YET" with the counts when the sample is
+thin. Both currently fire.
+
+**Days, not headlines, are the unit that accumulates evidence.** Everything seen
+on one day shares that day's drift. That is why the threshold is stated in days
+first and why `byDay` exists at all — twelve readings on one enormous session
+look like twelve observations to any pooled statistic and are closer to one.
+
+Nine new assertions in `tools/check-history.mjs`, every one of which fails
+against the old `report()`. The central one builds a market that only ever rises
+and a scorer that alternates bullish and bearish regardless: the stopped clock
+scores a perfect 100%, the raw bullish average is positive, and the spread is
+still exactly zero. That is the shape of the thing the old report could not
+distinguish from an edge.
+
+---
+
 ## Session 2 — 21 September 2026
 
 The Nasdaq gained 2.96% and the console said nothing about it beforehand. This

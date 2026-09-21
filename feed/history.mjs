@@ -105,11 +105,40 @@ export function forwardReturns(hist, horizons = HORIZONS) {
 
 const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
+/* Readings inside one day share that day's drift, so days are the unit that
+   actually accumulates evidence, not headlines. One enormous trending day can
+   produce two hundred rows and still be a single observation. */
+const ETDAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
+  year: "numeric", month: "2-digit", day: "2-digit" });
+const dayOf = t => ETDAY.format(new Date(t));
+
+/** Below this there is nothing to say, and the report says so instead. */
+export const ENOUGH_DAYS = 20;
+export const ENOUGH_HEADLINES = 200;
+
 /**
- * What the track record says. For each horizon: how often a non-zero score
- * pointed the right way, and what the average move was after a bullish read
- * against a bearish one. The spread between those two is the number that
- * matters — a scorer with no edge produces the same average either way.
+ * What the track record says — and, just as importantly, what it does not.
+ *
+ * The naive version of this function flattered the scorer badly enough to be
+ * worth spelling out, because the shape of the mistake is general. On 21
+ * September 2026 it reported a 62.6% hit rate at four hours and a +0.242%
+ * spread, which reads like an edge. Three things were wrong with reading it
+ * that way, and all three are now printed beside it:
+ *
+ *   - **No baseline.** 69% of readings were bullish and the market rose all
+ *     day, so "always say up" scored 78.2% against the scorer's 62.6%. A hit
+ *     rate means nothing without the stopped clock beside it.
+ *   - **No drift.** Subtract what the market did anyway and the bullish
+ *     readings came out at −0.040% — they underperformed doing nothing. The
+ *     spread survived only because the bearish readings were worse still.
+ *   - **An inflated sample.** "155 readings" was 60 headlines, each counted
+ *     once per market it touched, on markets that move together (the S&P and
+ *     the Nasdaq correlate 0.84 on ten-minute moves). And 1,035 of 1,146 rows
+ *     came from one day.
+ *
+ * The pooled spread is the one number that is fair by construction, because
+ * the drift cancels out of a difference of means. Everything else needs its
+ * baseline printed next to it, and the sample needs counting in days.
  */
 export function report(hist, horizons = HORIZONS) {
   const rows = forwardReturns(hist, horizons);
@@ -120,19 +149,52 @@ export function report(hist, horizons = HORIZONS) {
     const up = called.filter(r => r.score > 0).map(r => r.ret[m]);
     const dn = called.filter(r => r.score < 0).map(r => r.ret[m]);
     const hits = called.filter(r => Math.sign(r.score) === Math.sign(r.ret[m]) && r.ret[m] !== 0);
+
+    /* What the market did anyway, over the same horizon and the same rows. */
+    const drift = mean(seen.map(r => r.ret[m]));
+    /* And what a reading of "up, always" would have scored against it. */
+    const rose = seen.filter(r => r.ret[m] > 0).length;
+
+    /* The honest sample: distinct headlines, and the days they arrived on. */
+    const headlines = new Set(called.map(r => r.k));
+    const days = new Set(called.map(r => dayOf(r.seen)));
+
+    /* The spread computed inside each day removes that day's drift entirely,
+       which the pooled figure only does on average. It also shows how much the
+       answer moves about, which one pooled number cannot. */
+    const byDay = [];
+    for (const d of [...days].sort()) {
+      const on = called.filter(r => dayOf(r.seen) === d);
+      const u = on.filter(r => r.score > 0).map(r => r.ret[m]);
+      const b = on.filter(r => r.score < 0).map(r => r.ret[m]);
+      if (!u.length || !b.length) continue;
+      byDay.push({ day: d, spread: mean(u) - mean(b), headlines: new Set(on.map(r => r.k)).size });
+    }
+
     byHorizon[m] = {
       n: seen.length, called: called.length,
+      headlines: headlines.size, days: days.size,
       hit: called.length ? hits.length / called.length : null,
+      alwaysUp: seen.length ? rose / seen.length : null,
+      drift,
       bull: mean(up), bear: mean(dn),
-      spread: up.length && dn.length ? mean(up) - mean(dn) : null
+      bullExcess: up.length && drift !== null ? mean(up) - drift : null,
+      bearExcess: dn.length && drift !== null ? mean(dn) - drift : null,
+      spread: up.length && dn.length ? mean(up) - mean(dn) : null,
+      byDay,
+      spreadByDay: byDay.length ? mean(byDay.map(d => d.spread)) : null,
+      daysPositive: byDay.filter(d => d.spread > 0).length,
+      enough: days.size >= ENOUGH_DAYS && headlines.size >= ENOUGH_HEADLINES
     };
   }
+  const all = (hist?.hl || []);
   return {
-    headlines: (hist?.hl || []).length,
-    scored: (hist?.hl || []).filter(r => r.score !== 0).length,
+    headlines: all.length,
+    scored: all.filter(r => r.score !== 0).length,
     pulls: (hist?.px || []).length,
     from: hist?.px?.length ? Math.min(...hist.px.map(r => r.t)) : null,
     to: hist?.px?.length ? Math.max(...hist.px.map(r => r.t)) : null,
+    days: new Set(all.map(r => dayOf(r.seen))).size,
     horizons: byHorizon,
     rows
   };
