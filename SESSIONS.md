@@ -174,6 +174,13 @@ by them. So, in a real browser (Playwright, Chromium) against the live
 The only failing request in the browser is Google Fonts, blocked by this
 sandbox's TLS proxy. Pre-existing and unrelated.
 
+One thing the screenshot caught that the assertions did not: the `DAY 4.7x
+normal` chip was appended after `SCORE`, at the end of a ticker that overflows
+its bar at 1280px — so the one element whose entire job is to be unmissable was
+off the right-hand edge. It now goes first, before the Nasdaq's own price.
+Asserting that an element exists is not the same as checking it can be seen,
+and only the picture showed the difference.
+
 ### Still open
 
 - **The score is one number for sixteen markets.** The lexicon is NQ-centric —

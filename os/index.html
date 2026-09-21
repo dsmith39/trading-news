@@ -2604,12 +2604,6 @@ function paintChrome(){
   fp.title=market.live?"Real prices and headlines, pulled "+(market.stamp||""):
     "Made-up prices and example headlines, so you can try the tool out — see Settings for how to plug in real ones";
   let h="";
-  for(const k of tickKeys()){
-    const q=market.q[k], good=q.inv?-q.pct:q.pct;
-    h+='<span class="tk" title="'+esc(q.lab+" ("+(k==="nq"?s.contract:q.n)+"). "+q.tip)+'">'+
-       '<i>'+esc(q.lab)+'</i><b>'+fmt(q.last,q.d)+'</b>'+
-       '<span class="'+cls(good)+'">'+sgn(q.pct)+'%</span></span>';
-  }
   /* The one thing that has to be visible without opening anything: a day that
      is shaped unusually large. It says nothing about direction, so the chip
      carries a size and the word "normal" and no colour that means up or down. */
@@ -2619,6 +2613,12 @@ function paintChrome(){
          "could go \u2014 not about which way.")+'">'+
        '<i>DAY</i><b style="color:var(--warn)">'+fmt(s.shape.mult,1)+'&#215;</b>'+
        '<span style="color:var(--ink-3)">normal</span></span>';
+  for(const k of tickKeys()){
+    const q=market.q[k], good=q.inv?-q.pct:q.pct;
+    h+='<span class="tk" title="'+esc(q.lab+" ("+(k==="nq"?s.contract:q.n)+"). "+q.tip)+'">'+
+       '<i>'+esc(q.lab)+'</i><b>'+fmt(q.last,q.d)+'</b>'+
+       '<span class="'+cls(good)+'">'+sgn(q.pct)+'%</span></span>';
+  }
   h+='<span class="tk" title="The overall reading, from −100 (down) to +100 (up), and how sure the tool is">'+
      '<i>SCORE</i><b class="'+cls(s.composite)+'">'+(s.composite>0?"+":"")+s.composite+
      '</b><span style="color:var(--ink-3)">'+s.conf+'%</span></span>';
