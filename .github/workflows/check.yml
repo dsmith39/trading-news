@@ -29,7 +29,8 @@ jobs:
           for f in feed/core.mjs feed/sources.mjs feed/instruments.mjs feed/score.mjs \
                    feed/dayshape.mjs feed/dayshape-study.mjs \
                    feed/history.mjs feed/score-report.mjs feed/fetch-news.mjs \
-                   aws/lambda/feed/index.mjs tools/check-shared.mjs tools/check-dayshape.mjs; do
+                   aws/lambda/feed/index.mjs tools/check-shared.mjs tools/check-dayshape.mjs \
+                   tools/check-history.mjs; do
             node --check "$f"
             echo "ok   $f"
           done
