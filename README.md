@@ -78,6 +78,26 @@ for anyone who wants to check the arithmetic.
 **How sure it is** ("confidence") is 45% whether those six agree with each other,
 35% how many people are trading at this hour, 20% how fresh the news is.
 
+### One headline, sixteen readings
+
+A story about a price means opposite things to different markets. *"Oil prices
+tumble back below $100"* is good news for the Nasdaq — cheaper energy, less
+inflation, lower rates — and plainly bad news for crude. *"Treasury yields
+ease"* is good for the Nasdaq, good for gold, and bad for the dollar-yen, which
+tracks the gap between US and Japanese rates.
+
+So a headline carries a magnitude from the word list, and each market's own
+sign decides what that magnitude means for it. The signs were already there:
+`drivers` in `feed/instruments.mjs` has said since the beginning that `+1`
+means *this series going up is good for this instrument*. Selecting a different
+market in the picker re-reads the entire wire through that market's eyes — the
+scores in the News panel change with it, and say so when they flip.
+
+A market that has never declared a view on a price scores **zero** for it
+rather than inheriting the Nasdaq's opinion. Silently handing one market
+another's view is how a record fills up with confidently inverted readings, and
+it is what this used to do.
+
 A handful of conditions **override the direction entirely** and simply say stay
 out: a closed or halted market, the minutes either side of a big announcement,
 the quiet compression before one, a directionless lunchtime, and the six inputs

@@ -15,7 +15,9 @@
  */
 import { appendPull, forwardReturns, report, EMPTY, HL_DAYS, PX_DAYS,
          ENOUGH_DAYS, ENOUGH_HEADLINES } from "../feed/history.mjs";
-import { scoreAll, keyOf } from "../feed/score.mjs";
+import { scoreAll, keyOf, scoreHeadline, scoreFor, touches,
+         driverSignFor } from "../feed/score.mjs";
+import { byKey } from "../feed/instruments.mjs";
 
 let failed = 0;
 const ok = (name, cond, extra) => {
@@ -100,8 +102,13 @@ ok("appendPull does not mutate its input", EMPTY.px.length === 0 && EMPTY.hl.len
   const mk = txt => scoreAll([{ txt, src: "Reuters", ts: T0 }])[0].mk;
   ok("\"ai\" does not match inside \"chairman\"",
      !mk("Best Buy's Chairman Emeritus sells 300,000 shares").length, mk("Best Buy's Chairman Emeritus sells 300,000 shares"));
+  /* No macro price named, so the only route to the Dow here would be "dow"
+     matching inside "down" - which is the trap this asserts is still shut.
+     The original wording said "as yields jump", which now legitimately reaches
+     every market with a view on yields, and so proved nothing. */
   ok("\"dow\" does not match inside \"down\"",
-     !mk("Stocks down as yields jump").includes("ym"), mk("Stocks down as yields jump"));
+     !mk("Stocks down as traders lock in profits").includes("ym"),
+     mk("Stocks down as traders lock in profits"));
   ok("\"ev\" does not match inside \"however\" or \"level\"",
      !mk("Revenue however fell at the level of development").includes("tsla"));
   ok("a real topic word still matches", mk("Dow falls 300 points").includes("ym"));
@@ -194,6 +201,84 @@ ok("appendPull does not mutate its input", EMPTY.px.length === 0 && EMPTY.hl.len
   ok("a two-headline, one-day sample is not enough", h.enough === false, h);
   ok("the bar is set in days as well as headlines",
      ENOUGH_DAYS > 1 && ENOUGH_HEADLINES > 1, [ENOUGH_DAYS, ENOUGH_HEADLINES]);
+}
+
+/* --- one headline, sixteen markets, and not one number -------------------- */
+/* "Oil prices tumble back below $100" was scored -30 and attached unchanged to
+   every market it reached. It is good news for an index and bad news for
+   crude, and the record carried the index's opinion against the crude tape. */
+{
+  const read = (txt, key) => {
+    const r = scoreHeadline(txt, "normal");
+    return scoreFor(r, byKey(key));
+  };
+  const reaches = txt => {
+    const r = scoreHeadline(txt, "normal");
+    const t = { txt, entity: r.entity, subject: r.subject };
+    return INSTR_KEYS.filter(k => touches(t, byKey(k)));
+  };
+  const INSTR_KEYS = ["nq","es","rty","ym","nkd","cl","gc","eurusd","usdjpy",
+                      "btc","eth","sol","nvda","aapl","msft","tsla"];
+
+  const oil = "Oil prices tumble back below $100 per barrel";
+  ok("cheaper oil is good news for the Nasdaq", read(oil, "nq") > 0, read(oil, "nq"));
+  ok("and bad news for crude", read(oil, "cl") < 0, read(oil, "cl"));
+  ok("the two are equal and opposite", read(oil, "nq") === -read(oil, "cl"),
+     [read(oil, "nq"), read(oil, "cl")]);
+  ok("it reaches both", reaches(oil).includes("nq") && reaches(oil).includes("cl"), reaches(oil));
+
+  const yld = "Treasury yields ease as global borrowing costs tumble";
+  ok("easing yields are good for the Nasdaq", read(yld, "nq") > 0, read(yld, "nq"));
+  ok("good for gold too", read(yld, "gc") > 0, read(yld, "gc"));
+  ok("and bad for the dollar-yen, which tracks the US-Japan yield gap",
+     read(yld, "usdjpy") < 0, read(yld, "usdjpy"));
+  ok("it reaches the markets that declared a view on yields",
+     reaches(yld).includes("nq") && reaches(yld).includes("usdjpy"), reaches(yld));
+  ok("and not the ones that did not", !reaches(yld).includes("sol") && !reaches(yld).includes("cl"),
+     reaches(yld));
+
+  /* The equity half of the lexicon is about company performance, so it means
+     nothing to a currency or a barrel of oil. */
+  const beat = "Nvidia raises guidance, cites strong demand";
+  ok("company news scores for an index that holds companies",
+     read(beat, "nq") > 0, read(beat, "nq"));
+  ok("and for the company itself", read(beat, "nvda") > 0, read(beat, "nvda"));
+  ok("but not for crude", read(beat, "cl") === 0, read(beat, "cl"));
+
+  ok("a market that has never said scores nothing rather than guessing",
+     driverSignFor(byKey("sol"), "tnx") === null);
+  ok("a price is trivially good for itself", driverSignFor(byKey("cl"), "cl") === 1);
+  ok("and the Nasdaq's view of it is the opposite",
+     driverSignFor(byKey("nq"), "cl") < 0, driverSignFor(byKey("nq"), "cl"));
+}
+
+/* --- the per-market reading is what gets recorded and measured ------------ */
+{
+  const oil = "Oil prices tumble back below $100 per barrel";
+  const rec = scoreAll([{ txt: oil, src: "Reuters", ts: T0 }])[0];
+  ok("the record carries a reading per market", !!rec.ms, rec.ms);
+  ok("the Nasdaq's and crude's disagree", rec.ms.nq === -rec.ms.cl, rec.ms);
+  ok("`score` stays the Nasdaq's, for anything that only knows the old shape",
+     rec.score === rec.ms.nq, [rec.score, rec.ms.nq]);
+  ok("the subject is recorded too", rec.subject === "cl", rec.subject);
+
+  const both = (t, v) => ({ ts: t, quotes: { nq: { last: v }, cl: { last: v } } });
+  let g = appendPull(EMPTY, both(T0, 100), scoreAll([{ txt: oil, src: "Reuters", ts: T0 }]));
+  g = appendPull(g, both(T0 + 15 * MIN, 101), []);
+  const rows = forwardReturns(g, [15]);
+  const nqRow = rows.find(r => r.mkt === "nq"), clRow = rows.find(r => r.mkt === "cl");
+  ok("the measured row uses this market's reading, not the Nasdaq's",
+     nqRow.score === -clRow.score && clRow.score < 0, [nqRow.score, clRow.score]);
+  /* Both tapes rose 1% here, so the scorer was right about one and wrong about
+     the other - which is the whole point of recording them separately. */
+  const rep = report(g, [15]).horizons[15];
+  ok("so it counts as one hit and one miss", Math.abs(rep.hit - 0.5) < 1e-9, rep.hit);
+
+  /* A row written before per-market scoring has no `ms` and must still read. */
+  const legacy = { v: 1, px: g.px, hl: [{ ...g.hl[0], ms: undefined }] };
+  const old = forwardReturns(legacy, [15]);
+  ok("a row recorded before this existed falls back to the one score",
+     old.every(r => r.score === g.hl[0].score), old.map(r => [r.mkt, r.score]));
 }
 
 /* --- unreadable history starts a fresh one rather than throwing ---------- */

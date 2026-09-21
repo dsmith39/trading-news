@@ -60,7 +60,12 @@ export function appendPull(prev, snap, scored) {
     /* `seen` is the entry time; `ts` is kept only to show how stale the wire was. */
     h.hl.push({ k: r.k, seen: t, ts: r.ts, txt: r.txt, src: r.src,
                 score: r.score, impact: r.impact, channel: r.channel,
-                entity: r.entity || undefined, mk: r.mk });
+                entity: r.entity || undefined, subject: r.subject || undefined,
+                /* What the headline meant for each market it reaches, which is
+                   not one number: "oil falls" is good for an index and bad for
+                   crude. Absent on rows written before that was understood, and
+                   forwardReturns() falls back to `score` for those. */
+                ms: r.ms || undefined, mk: r.mk });
   }
 
   const now = t;
@@ -97,7 +102,10 @@ export function forwardReturns(hist, horizons = HORIZONS) {
         const v = priceAt(px, r.seen + m * 60e3, key);
         if (Number.isFinite(v)) { ret[m] = ((v / base) - 1) * 100; any = true; }
       }
-      if (any) out.push({ ...r, mkt: key, base, ret });
+      /* The reading for THIS market, not the Nasdaq's. Rows recorded before
+         per-market scoring carry only the one number, so they fall back to it. */
+      const score = Number.isFinite(r.ms?.[key]) ? r.ms[key] : r.score;
+      if (any) out.push({ ...r, score, mkt: key, base, ret });
     }
   }
   return out;

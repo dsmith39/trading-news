@@ -115,6 +115,19 @@ forgive a stray space.
   sits outside the composite, and the panel states outright that the average
   move after an outsized gap up was a loss. Folding it in would make the score
   loudest on exactly the days it knows least about the way.
+- **One headline is not one number.** A story about a price is good news for
+  some markets and bad for others; `drivers` in `feed/instruments.mjs` carries
+  the sign, and `marketScore()` converts the lexicon's Nasdaq-centric magnitude
+  into whichever market is being asked about. A market that declares no view on
+  a price reads zero for it rather than inheriting the Nasdaq's — never fall
+  back to another market's opinion, which is how the record fills with
+  confidently inverted readings.
+- **A measurement needs its baseline printed next to it.** A hit rate means
+  nothing without the stopped clock ("up, always") beside it, and an average
+  return means nothing without the market's own drift beside it. Both were
+  missing, and both made the scorer look like it worked on a day when
+  everything went up. The spread is the exception: drift cancels out of a
+  difference of two means, so it is fair without help.
 - **The score is not AI.** Headline sentiment is a keyword lexicon split into a
   rates channel and a risk channel; the composite is a weighted sum. Only the
   Brief app involves a model, and it only assembles a prompt for you to paste.
@@ -160,6 +173,12 @@ Cost is effectively zero — it is inside the perpetual free tiers.
 - **`etOf()` returns a day-of-month, not a date.** Fine for `levelsFrom()`, which
   only ever compares two adjacent days of five-minute bars. Not fine for three
   months of daily bars, where two bars share a day number — use `etDate()`.
+- **Evidence accumulates in days, not readings.** Everything the feed sees on
+  one day shares that day's drift, and one headline is recorded once per market
+  it reaches — markets that move together, the S&P and the Nasdaq correlating
+  0.84 on ten-minute moves. So "155 readings" was 60 headlines on effectively
+  one and a half days. Count distinct headlines and distinct New York days
+  before believing any number in `report()`.
 - **Never update this stack blind — use a change set and read every line of it.**
   Two things hide there. `FeedFunction` carries a placeholder `ZipFile` in the
   template while the real package is pushed afterwards by `deploy.yml`, so an

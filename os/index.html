@@ -765,6 +765,8 @@ const LEX_MACRO=[
   [/dollar (surge|spike|strength)/i,-32],[/recession|contraction|hard landing/i,-44],
   [/credit (stress|event|spread widen)/i,-50],[/debt ceiling|shutdown|downgrade of us/i,-34],
   [/auction (tails?|weak|poor)/i,-30],[/jobs? (report )?(blowout|strong|beats)/i,-26],
+  [/(oil|crude|brent|wti)( prices?)? (surge|spike|jump|climb|soar|rally|rise)/i,-30],
+  [/(oil|crude|brent|wti)( prices?)? (fall|drop|tumble|slide|plunge|slump|retreat|dip|ease|pull)/i,30],
   [/unemployment (rises|jumps)/i,22],[/claims (surge|jump|rise)/i,20]
 ];
 const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i,.14],
@@ -785,6 +787,52 @@ const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i
 const EQ_SUBJECT=/\b(stocks?|shares?|equit(y|ies)|nasdaq|ndx|s&p|dow|russell|index|indexes|indices|futures|etf|earnings|guidance|revenue|profits?|compan(y|ies)|shareholders?)\b/i;
 const MACRO_SUBJECT=/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|oil|crude|brent|wti|gasoline|dollar|gold|bullion)\b/i;
 
+/* Which tracked price a macro headline is actually ABOUT, keyed to the series
+   names the instrument registry uses. This is what lets one headline be read
+   sixteen different ways: the lexicon supplies a magnitude, and each market's
+   own sign on that series supplies the direction. */
+const SUBJECTS=[
+  ["tnx",/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|rates? market)\b/i],
+  ["cl", /\b(oil|crude|brent|wti|gasoline|opec)\b/i],
+  ["gc", /\b(gold|bullion)\b/i],
+  ["dxy",/\b(dollar|greenback|dxy)\b/i],
+  ["vx", /\b(volatility|vix|fear gauge)\b/i]
+];
+/* What the macro lexicon's signs MEAN - they were all written from the
+   Nasdaq's point of view, which is the market this tool was built for. Read it
+   with the same convention as `drivers` in instruments.mjs: -1 is "this price
+   going up is bad news here". marketScore() converts from this baseline to
+   whichever market is being asked about. */
+const LEX_VIEW={tnx:-1,cl:-1,gc:0,dxy:-1,vx:-1};
+
+function subjectOf(s){
+  for(const [k,re] of SUBJECTS) if(re.test(s)) return k;
+  return null;
+}
+
+/**
+ * One headline, read for one market.
+ *
+ * `driverSign` is how that market feels about the price the headline is about
+ * (+1 = this price going up is good here), or null when the market has never
+ * said. `holdsCompanies` is whether the equity half of the lexicon - beats,
+ * guidance, downgrades - means anything for it at all.
+ *
+ * A market with no declared view scores zero rather than inheriting the
+ * Nasdaq's, because "oil fell" is good news for an index and bad news for
+ * crude, and silently handing one market another's opinion is how the record
+ * fills up with confidently inverted readings.
+ */
+function marketScore(r,driverSign,holdsCompanies){
+  let mac=r.mac||0;
+  if(r.subject){
+    const view=LEX_VIEW[r.subject];
+    if(driverSign==null||!view) mac=0;
+    else if(driverSign*view<0) mac=-mac;
+  }
+  return Math.round(clamp((holdsCompanies?(r.eq||0):0)+mac,-100,100));
+}
+
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
@@ -798,9 +846,13 @@ function scoreHeadline(text,regime){
   if(regime==="inverse") mac=-mac;                      /* good news is bad news */
   let entity=null,beta=1;
   for(const [t,re,w] of MEGACAP) if(re.test(s)){entity=t;beta=1+w*2.2;break;}
-  const raw=(eq*beta*.62)+(mac*.72);
+  /* The two halves are kept apart as well as summed. The sum is the Nasdaq's
+     reading, which is what the page shows by default; the halves are what
+     marketScore() needs to read the same headline for a different market. */
+  const eqPart=eq*beta*.62, macPart=mac*.72;
   const impact=HIGH_IMPACT.test(s)?3:MED_IMPACT.test(s)?2:1;
-  return {score:Math.round(clamp(raw,-100,100)),impact,entity,
+  return {score:Math.round(clamp(eqPart+macPart,-100,100)),impact,entity,
+          eq:eqPart,mac:macPart,subject:macPart?subjectOf(s):null,
           channel:Math.abs(mac)>Math.abs(eq)?"macro":"equity",hits:hits.slice(0,4)};
 }
 
@@ -901,39 +953,39 @@ function dayShape(gapPct,typical,phase){
 const INSTR=[
   {k:"nq", n:"NQ", lab:"Nasdaq 100", kind:"future", ccy:"USD", px:29700, vol:13, d:2, pt:20,
    micro:{n:"MNQ",pt:2}, opt:"QQQ", bench:"es",
-   giants:true,
-   drivers:{tnx:-1,dxy:-.6,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-1,dxy:-.6,vx:-1,cl:-.4},
    topics:["nasdaq","tech","fed","inflation","chip","ai","megacap"],
    tip:"The 100 biggest companies on the Nasdaq, mostly technology.",
    why:"Long-dated growth. Borrowing costs and the dollar press on what it is worth."},
 
   {k:"es", n:"ES", lab:"S&P 500", kind:"future", ccy:"USD", px:7700, vol:2.9, d:2, pt:50,
    micro:{n:"MES",pt:5}, opt:"SPY", bench:null,
-   giants:true,
-   drivers:{tnx:-.7,dxy:-.5,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-.7,dxy:-.5,vx:-1,cl:-.3},
    topics:["s&p","fed","inflation","earnings","economy"],
    tip:"The 500 biggest US companies — the broad US market.",
    why:"Wider and less rate-sensitive than the Nasdaq."},
 
   {k:"rty", n:"RTY", lab:"Smaller US firms", kind:"future", ccy:"USD", px:2890, vol:1.9, d:1, pt:50,
    micro:{n:"M2K",pt:5}, opt:"IWM", bench:"es",
-   giants:true,
-   drivers:{tnx:-1.2,dxy:-.3,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-1.2,dxy:-.3,vx:-1,cl:-.4},
    topics:["small cap","credit","fed","regional bank"],
    tip:"Two thousand smaller US companies.",
    why:"They borrow at floating rates, so they feel rate moves hardest of all."},
 
   {k:"ym", n:"YM", lab:"Dow 30", kind:"future", ccy:"USD", px:52000, vol:120, d:0, pt:5,
    micro:{n:"MYM",pt:0.5}, opt:"DIA", bench:"es",
-   giants:true,
-   drivers:{tnx:-.5,dxy:-.7,vx:-.9},
+   giants:true, equities:true,
+   drivers:{tnx:-.5,dxy:-.7,vx:-.9,cl:-.3},
    topics:["dow","industrial","tariff","trade"],
    tip:"Thirty large, mostly old-economy US companies.",
    why:"They sell abroad, so a strong dollar shrinks their overseas earnings."},
 
   {k:"nkd", n:"NKD", lab:"Nikkei 225", kind:"future", ccy:"JPY", px:64800, vol:180, d:0, pt:5,
-   opt:null, bench:null,
-   drivers:{usdjpy:1,vx:-.8,tnx:-.2},
+   opt:null, bench:null, equities:true,
+   drivers:{usdjpy:1,vx:-.8,tnx:-.2,cl:-.6},
    topics:["japan","boj","yen","carry trade","nikkei"],
    tip:"Japan's main share index.",
    why:"A weaker yen lifts Japanese exporters. When the Bank of Japan turns "+
@@ -1123,19 +1175,25 @@ function rescoreWire(){
    override direction entirely. Every number is shown with its reason.
    ===================================================================== */
 const HALFLIFE=45;                                    /* minutes */
-function tapeStats(windowMin,filterFn){
-  const now=Date.now(); let num=0,den=0,n=0,scored=0,top=null;
+/* `read` turns a wire item into the number this market should use. It is a
+   parameter rather than `w.score` because one headline means different things
+   to different markets, and the average the news factor takes has to be of
+   THIS market's readings. */
+function tapeStats(windowMin,filterFn,read){
+  const now=Date.now(); let num=0,den=0,n=0,scored=0,top=null,topScore=0;
+  const sc=read||(w=>w.score);
   for(const w of state.wire){
     const age=(now-w.ts)/60000; if(age>windowMin) continue;
     if(filterFn&&!filterFn(w)) continue;
+    const v=sc(w);
     const decay=Math.pow(.5,age/HALFLIFE);
     const tier=SRC_TIER[w.src]||SRC_TIER.Other;
     const imp=w.impact===3?1.6:w.impact===2?1.15:.8;
     const wt=decay*tier*imp;
-    num+=w.score*wt; den+=wt; n++; if(w.score!==0) scored++;
-    if(!top||Math.abs(w.score)*decay>Math.abs(top.score)*Math.pow(.5,((now-top.ts)/60000)/HALFLIFE)) top=w;
+    num+=v*wt; den+=wt; n++; if(v!==0) scored++;
+    if(!top||Math.abs(v)*decay>Math.abs(topScore)*Math.pow(.5,((now-top.ts)/60000)/HALFLIFE)){top=w;topScore=v;}
   }
-  return {mean:den?num/den:0,n,scored,top,weight:den};
+  return {mean:den?num/den:0,n,scored,top,topScore,weight:den};
 }
 function nextTier3(){
   const cal=calendar(3);
@@ -1168,10 +1226,32 @@ function driverPush(I,keys){
   return parts.length?{score:Math.round(clamp(sc,-100,100)),parts}:null;
 }
 
-/* Does this story plausibly touch this market? Topic words, or a tagged company
-   that is either this instrument or one of the giants inside it. */
+/* How this market feels about the price a headline is about: +1 when that price
+   going up is good news here, null when it has never said. Mirrors
+   driverSignFor() in feed/score.mjs, which matches on `key` where this matches
+   on `k`. */
+function driverSignFor(I,subject){
+  if(!subject) return null;
+  if(I.k===subject) return 1;                 /* a price is good for itself */
+  const d=(I.drivers||{})[subject];
+  return Number.isFinite(d)?d:null;
+}
+/* This market's reading of a headline, which is not the Nasdaq's. "Oil prices
+   tumble" is good news for an index and bad news for crude. */
+function scoreOf(w,I){
+  return marketScore(w,driverSignFor(I,w.subject),!!(I.equities||I.kind==="stock"));
+}
+
+/* Does this story plausibly touch this market? Topic words, a price this market
+   has an opinion about, or a tagged company that is either this instrument or
+   one of the giants inside it. */
 function touches(w,I){
   if(topicHit(w.txt,I.topics)) return true;
+  /* A headline about a price reaches every market that declared a view on that
+     price. Before this, "Treasury yields ease as global borrowing costs tumble"
+     - the story behind a 2.96% day - reached no market at all, because
+     "yields" is in nobody's topic list and nobody wants it in all of them. */
+  if(w.subject&&driverSignFor(I,w.subject)!=null) return true;
   if(w.entity&&I.kind==="stock") return w.entity.toLowerCase()===I.k;
   /* A megacap story reaches the indices that hold the megacaps - not crude,
      gold or the Nikkei, which were swept in while this only filtered a list. */
@@ -1199,7 +1279,7 @@ function computeSignal(){
      that silence as "neutral" let this input speak with far more authority than
      it had earned, so its weight now scales with how much of the wire it could
      actually score. */
-  const tape=tapeStats(240,w=>touches(w,I));
+  const tape=tapeStats(240,w=>touches(w,I),w=>scoreOf(w,I));
   const cover=tape.n?tape.scored/tape.n:0;
   const tapeW=Math.round(.24*clamp(cover*2,.12,1)*1000)/1000;
   F.push({id:"tape",name:"What the news is saying",w:tapeW,
@@ -1215,7 +1295,7 @@ function computeSignal(){
   if(nx){
     if(nx.mins>0&&nx.mins<=90){cScore=0;cNote=nx.ev.name+" in "+dur(nx.mins)+" — nobody can know which way it will go until it lands";}
     else if(nx.mins<=0&&nx.mins>-90){
-      const post=tapeStats(Math.max(8,-nx.mins),w=>w.channel==="macro"||w.impact===3);
+      const post=tapeStats(Math.max(8,-nx.mins),w=>w.channel==="macro"||w.impact===3,w=>scoreOf(w,I));
       cScore=Math.round(clamp(post.mean*1.35,-100,100));
       cNote=nx.ev.name+" came out "+dur(-nx.mins)+" ago — this reads how people reacted, not the number itself";
     } else cNote=nx.ev.name+" in "+dur(nx.mins)+" — too far off to change anything today";
@@ -1261,7 +1341,7 @@ function computeSignal(){
      Currencies and commodities have no equivalent, so they simply omit it. */
   if(I.giants||I.kind==="stock"){
     const own=I.kind==="stock";
-    const mc=tapeStats(300,w=>own?(w.entity||"").toLowerCase()===I.k:!!w.entity);
+    const mc=tapeStats(300,w=>own?(w.entity||"").toLowerCase()===I.k:!!w.entity,w=>scoreOf(w,I));
     F.push({id:"mega",name:own?("News about "+I.lab):"The giant companies",w:.10,
       score:Math.round(clamp(mc.mean*1.15,-100,100)),
       note:mc.n?(mc.n+" stor"+(mc.n===1?"y":"ies")+(own?" about "+I.lab
@@ -1843,8 +1923,13 @@ let wireFilter="all";
    and anything held only as a class on an element is wiped by that redraw. */
 const wireOpen=new Set();
 R.wire=function(b){
+  /* Every score on this screen is THIS market's reading of the story, matching
+     what the Verdict's news factor is averaging. The same headline shows +22
+     with the Nasdaq selected and \u221222 with crude, and it should: cheaper oil
+     is good news for one and bad news for the other. */
+  const I=cur(), sc=w=>scoreOf(w,I);
   const f=state.wire.filter(w=>wireFilter==="all"||(wireFilter==="hi"&&w.impact===3)||
-    (wireFilter==="bull"&&w.score>15)||(wireFilter==="bear"&&w.score<-15)||
+    (wireFilter==="bull"&&sc(w)>15)||(wireFilter==="bear"&&sc(w)<-15)||
     (wireFilter==="mega"&&w.entity));
   let h='';
   if(state.wire.some(w=>w.demo))
@@ -1862,7 +1947,7 @@ R.wire=function(b){
     const age=mins<60?mins+"m":Math.floor(mins/60)+"h"+pad(mins%60);
     h+='<div class="item'+(wireOpen.has(w.id)?" open":"")+'" data-id="'+w.id+
        '" title="Tap to see why it scored this way">'+
-       '<div class="sc '+cls(w.score)+'">'+(w.score>0?"+":"")+w.score+
+       '<div class="sc '+cls(sc(w))+'">'+(sc(w)>0?"+":"")+sc(w)+
        '<small>'+(w.channel==="macro"?"ECONOMY":"BUSINESS")+'</small></div><div>'+
        '<h4>'+esc(w.txt)+'</h4><div class="meta">'+
        '<span class="chip '+(w.impact===3?"hi":w.impact===2?"md":"lo")+'">'+
@@ -1870,7 +1955,7 @@ R.wire=function(b){
        (w.entity?'<span class="chip a">'+w.entity+'</span>':'')+
        (w.demo?'<span class="chip lo">example</span>':'')+
        '<span>'+esc(w.src)+'</span><span>&#183;</span><span>'+age+' ago</span></div>'+
-       '<div class="why">'+wireWhy(w)+'</div></div></div>';
+       '<div class="why">'+wireWhy(w,I)+'</div></div></div>';
   }
   h+='</div>';
   h+='<div class="note" style="margin-top:8px">Each story is scored from &#8722;100 to +100 for what it means for this '+
@@ -1884,10 +1969,17 @@ R.wire=function(b){
     n.classList.toggle("open",wireOpen.has(id));
   });
 };
-function wireWhy(w){
-  let s="This one reads as <b>"+(w.score>15?"good news for this index":w.score<-15?"bad news for this index":
+function wireWhy(w,I){
+  I=I||cur();
+  const v=scoreOf(w,I);
+  let s="This one reads as <b>"+(v>15?"good news for "+esc(I.lab):v<-15?"bad news for "+esc(I.lab):
     "neither good nor bad")+"</b>";
-  s+=w.score>-16&&w.score<16?" — no phrase we recognise stood out, so judge it yourself. ":". ";
+  s+=v>-16&&v<16?" — no phrase we recognise stood out, so judge it yourself. ":". ";
+  /* The one place the per-market sign is visible, so it is worth saying out
+     loud rather than leaving the reader to wonder why crude disagrees. */
+  if(w.subject&&v&&Math.sign(v)!==Math.sign(w.score))
+    s+="Note that this reads the <b>opposite</b> way for "+esc(I.lab)+" than it does for share prices "+
+       "generally, because of what it is about: the same move in that price helps one and hurts the other. ";
   s+=w.channel==="macro"
     ? "It is about the economy and interest rates. You have told the tool that strong economic news is currently <b>"+
       (state.cfg.regime==="inverse"?"bad":"good")+"</b> news for share prices, which you can change in Settings. "
@@ -2288,13 +2380,15 @@ function buildPrompt(){
     const rows=state.wire.slice(0,briefCfg.wire);
     push("## The news, newest first",
          "Each headline is scored from \u2212100 to +100 by a simple list of words and phrases, for what it means "+
-         "for this index rather than for whether it is good news in general.",
+         "for "+I.lab+" specifically rather than for whether it is good news in general \u2014 a story about a price "+
+         "falling can be good for one market and bad for another, and the sign below is this one's.",
          "A score of **0 means no phrase in that list matched**, not that the story is unimportant \u2014 judge those "+
          "ones yourself, and tell me if the word list is missing something it ought to be catching.");
     if(!rows.length) push("_no headlines_");
     for(const w of rows){
       const mins=Math.round((Date.now()-w.ts)/60000);
-      push("- **["+(w.score>0?"+":"")+w.score+"]** "+w.txt+
+      const v=scoreOf(w,I);
+      push("- **["+(v>0?"+":"")+v+"]** "+w.txt+
            "  \u2014 "+w.src+", "+(mins<60?mins+"m":Math.floor(mins/60)+"h")+" ago, "+
            (w.impact===3?"big story":w.impact===2?"medium story":"small story")+
            ", about "+(w.channel==="macro"?"the economy and interest rates":"how companies are doing")+

@@ -66,6 +66,74 @@ scores a perfect 100%, the raw bullish average is positive, and the spread is
 still exactly zero. That is the shape of the thing the old report could not
 distinguish from an edge.
 
+### 2. One headline was one number, for sixteen markets
+
+`scoreAll()` attached a single score to every market a headline reached. That
+score was written from the Nasdaq's point of view — `tariff` at −36 is a
+statement about the Nasdaq — so *"Wall St futures rise as AI stocks rally,
+crude prices fall"* was recorded as **+28 against the crude tape**.
+
+The fix was already half-written. `drivers` in `feed/instruments.mjs` has
+declared since the first session that `+1` means *this series going up is good
+for this instrument*. It just was not being used for anything except the rates
+and mood factors.
+
+Now `scoreHeadline()` keeps the equity and macro halves apart and tags the
+macro half with **which price the headline is about** (`tnx`, `cl`, `gc`,
+`dxy`, `vx`). `marketScore()` converts the lexicon's Nasdaq-view magnitude into
+any market's view using that market's own sign:
+
+| headline | Nasdaq | crude | gold | dollar-yen |
+|---|---|---|---|---|
+| Oil prices tumble back below $100 | +22 | **−22** | — | — |
+| Treasury yields ease as borrowing costs tumble | +62 | — | +62 | **−62** |
+| Nvidia raises guidance, cites strong demand | +100 | **0** | — | — |
+
+Three rules make it safe:
+
+- **A market with no declared view on a price scores zero**, not the Nasdaq's
+  opinion. Inheriting another market's view is precisely how the record filled
+  with inverted readings, and a silent wrong sign is worse than a silent gap.
+- **A price is trivially good for itself.** Crude declares no `cl` driver
+  because "crude moves crude" is not worth writing down — `driverSignFor()`
+  supplies the +1, and without that line an oil headline read as nothing at all
+  for the oil market.
+- **The equity half only applies to markets that hold companies.** A new
+  `equities: true` flag on the five index futures; currencies and commodities
+  read the macro half alone. `giants: true` could not do this job — it means
+  "holds the US megacaps", which the Nikkei does not.
+
+`history.json` rows gain `ms` (the reading per market) and `subject`.
+`forwardReturns()` prefers `ms[market]` and falls back to `score`, so rows
+written before this still read.
+
+**The larger finding: `touches()` could not see what the scorer now could.**
+
+The two headlines above that explained a 2.96% day reached **no market at
+all**. "yields" is in nobody's topic list, and nobody wants it in all sixteen
+of them. A headline about a price now reaches every market that declared a view
+on that price, which is a rule rather than a list. Over the 1,084 recorded
+headlines:
+
+- 20 that scored but attached to nothing now attach to the markets that care —
+  including `+62 Treasury yields ease as global borrowing costs tumble`,
+  reaching 14 markets
+- 4 sign flips, every one of them crude, every one of them the bug above
+- market attachments rose 1,255 → 1,977, which the new report counts honestly
+  because it counts distinct headlines and days rather than rows
+
+The News panel and the Brief now show the selected market's reading rather than
+the Nasdaq's, and say so in words when a story reads the opposite way for the
+market you are looking at.
+
+Twenty-two assertions added. One existing assertion had to be rewritten rather
+than fixed: `"dow" does not match inside "down"` used the headline *"Stocks
+down as yields jump"*, which now legitimately reaches the Dow through yields
+and so proved nothing about substrings. Changed to a headline naming no price
+at all. **A passing test whose premise has moved is worse than no test** — it
+reports on something other than what it claims.
+
+
 ---
 
 ## Session 2 — 21 September 2026

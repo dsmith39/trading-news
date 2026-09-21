@@ -38,6 +38,8 @@ const LEX_MACRO=[
   [/dollar (surge|spike|strength)/i,-32],[/recession|contraction|hard landing/i,-44],
   [/credit (stress|event|spread widen)/i,-50],[/debt ceiling|shutdown|downgrade of us/i,-34],
   [/auction (tails?|weak|poor)/i,-30],[/jobs? (report )?(blowout|strong|beats)/i,-26],
+  [/(oil|crude|brent|wti)( prices?)? (surge|spike|jump|climb|soar|rally|rise)/i,-30],
+  [/(oil|crude|brent|wti)( prices?)? (fall|drop|tumble|slide|plunge|slump|retreat|dip|ease|pull)/i,30],
   [/unemployment (rises|jumps)/i,22],[/claims (surge|jump|rise)/i,20]
 ];
 const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i,.14],
@@ -58,6 +60,52 @@ const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i
 const EQ_SUBJECT=/\b(stocks?|shares?|equit(y|ies)|nasdaq|ndx|s&p|dow|russell|index|indexes|indices|futures|etf|earnings|guidance|revenue|profits?|compan(y|ies)|shareholders?)\b/i;
 const MACRO_SUBJECT=/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|oil|crude|brent|wti|gasoline|dollar|gold|bullion)\b/i;
 
+/* Which tracked price a macro headline is actually ABOUT, keyed to the series
+   names the instrument registry uses. This is what lets one headline be read
+   sixteen different ways: the lexicon supplies a magnitude, and each market's
+   own sign on that series supplies the direction. */
+const SUBJECTS=[
+  ["tnx",/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|rates? market)\b/i],
+  ["cl", /\b(oil|crude|brent|wti|gasoline|opec)\b/i],
+  ["gc", /\b(gold|bullion)\b/i],
+  ["dxy",/\b(dollar|greenback|dxy)\b/i],
+  ["vx", /\b(volatility|vix|fear gauge)\b/i]
+];
+/* What the macro lexicon's signs MEAN - they were all written from the
+   Nasdaq's point of view, which is the market this tool was built for. Read it
+   with the same convention as `drivers` in instruments.mjs: -1 is "this price
+   going up is bad news here". marketScore() converts from this baseline to
+   whichever market is being asked about. */
+const LEX_VIEW={tnx:-1,cl:-1,gc:0,dxy:-1,vx:-1};
+
+function subjectOf(s){
+  for(const [k,re] of SUBJECTS) if(re.test(s)) return k;
+  return null;
+}
+
+/**
+ * One headline, read for one market.
+ *
+ * `driverSign` is how that market feels about the price the headline is about
+ * (+1 = this price going up is good here), or null when the market has never
+ * said. `holdsCompanies` is whether the equity half of the lexicon - beats,
+ * guidance, downgrades - means anything for it at all.
+ *
+ * A market with no declared view scores zero rather than inheriting the
+ * Nasdaq's, because "oil fell" is good news for an index and bad news for
+ * crude, and silently handing one market another's opinion is how the record
+ * fills up with confidently inverted readings.
+ */
+function marketScore(r,driverSign,holdsCompanies){
+  let mac=r.mac||0;
+  if(r.subject){
+    const view=LEX_VIEW[r.subject];
+    if(driverSign==null||!view) mac=0;
+    else if(driverSign*view<0) mac=-mac;
+  }
+  return Math.round(clamp((holdsCompanies?(r.eq||0):0)+mac,-100,100));
+}
+
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
@@ -71,9 +119,13 @@ function scoreHeadline(text,regime){
   if(regime==="inverse") mac=-mac;                      /* good news is bad news */
   let entity=null,beta=1;
   for(const [t,re,w] of MEGACAP) if(re.test(s)){entity=t;beta=1+w*2.2;break;}
-  const raw=(eq*beta*.62)+(mac*.72);
+  /* The two halves are kept apart as well as summed. The sum is the Nasdaq's
+     reading, which is what the page shows by default; the halves are what
+     marketScore() needs to read the same headline for a different market. */
+  const eqPart=eq*beta*.62, macPart=mac*.72;
   const impact=HIGH_IMPACT.test(s)?3:MED_IMPACT.test(s)?2:1;
-  return {score:Math.round(clamp(raw,-100,100)),impact,entity,
+  return {score:Math.round(clamp(eqPart+macPart,-100,100)),impact,entity,
+          eq:eqPart,mac:macPart,subject:macPart?subjectOf(s):null,
           channel:Math.abs(mac)>Math.abs(eq)?"macro":"equity",hits:hits.slice(0,4)};
 }
 
@@ -96,7 +148,8 @@ function topicHit(text,topics){
 }
 /* ---8<--- end shared scorer ---8<--- */
 
-export { scoreHeadline, LEX_EQ, LEX_MACRO, MEGACAP, HIGH_IMPACT, MED_IMPACT };
+export { scoreHeadline, marketScore, subjectOf, LEX_EQ, LEX_MACRO, MEGACAP,
+         HIGH_IMPACT, MED_IMPACT, LEX_VIEW };
 
 /**
  * Does this story plausibly reach this market? A mirror of the page's
@@ -107,6 +160,13 @@ export { scoreHeadline, LEX_EQ, LEX_MACRO, MEGACAP, HIGH_IMPACT, MED_IMPACT };
  */
 export function touches(h, I) {
   if (topicHit(h.txt, I.topics)) return true;
+  /* A headline about a price reaches every market that has declared an opinion
+     about that price, which the topic lists cannot express. Before this,
+     "Treasury yields ease as global borrowing costs tumble" - the story that
+     explained a 2.96% day on the Nasdaq - reached no market at all, because
+     "yields" is in nobody's topic list and nobody wants it in all of them. */
+  const subj = h.subject !== undefined ? h.subject : subjectOf(h.txt || "");
+  if (subj && driverSignFor(I, subj) != null) return true;
   if (h.entity && I.kind === "stock") return h.entity.toLowerCase() === I.key;
   /* A megacap story reaches the indices that hold the megacaps - not crude,
      gold or the Nikkei, which were swept in while this only filtered a list. */
@@ -117,15 +177,53 @@ export function touches(h, I) {
 /** The same dedupe key headlines() uses, so a story is logged once, not once a pull. */
 export const keyOf = txt => String(txt || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
 
-/** Score a pull's headlines and tag each with the markets it reaches. */
+/**
+ * How this market feels about the price a headline is about: +1 when that
+ * price going up is good news here, null when it has never said.
+ *
+ * A price is trivially good for itself, which is the case the registry cannot
+ * state - crude declares no `cl` driver because "crude moves crude" is not a
+ * fact worth writing down, and without this line an oil headline would read as
+ * nothing at all for the oil market.
+ */
+export function driverSignFor(I, subject) {
+  if (!subject) return null;
+  if (I.key === subject) return 1;
+  const d = (I.drivers || {})[subject];
+  return Number.isFinite(d) ? d : null;
+}
+
+/** One scored headline, read for one instrument. */
+export const scoreFor = (r, I) =>
+  marketScore(r, driverSignFor(I, r.subject), !!(I.equities || I.kind === "stock"));
+
+/**
+ * Score a pull's headlines, tag each with the markets it reaches, and record
+ * what it means FOR EACH of them.
+ *
+ * `score` stays the Nasdaq's reading, which is what the page shows and what
+ * every record written before this existed contains. `ms` is the per-market
+ * reading, written whenever anything scored at all. They differ exactly where
+ * they should: "Oil prices tumble" is +30 for the Nasdaq and -30 for crude,
+ * and before this the record carried +30 against the crude tape.
+ */
 export function scoreAll(rows, regime) {
   return rows.map(h => {
     const s = scoreHeadline(h.txt, regime);
-    const tagged = { ...h, entity: s.entity };
+    const tagged = { ...h, entity: s.entity, subject: s.subject };
+    const hit = INSTRUMENTS.filter(i => touches(tagged, i));
+    const ms = {};
+    let any = false;
+    for (const i of hit) {
+      ms[i.key] = scoreFor(s, i);
+      if (ms[i.key] !== 0) any = true;
+    }
     return {
       k: keyOf(h.txt), txt: h.txt, src: h.src, ts: h.ts,
       score: s.score, impact: s.impact, channel: s.channel, entity: s.entity,
-      mk: INSTRUMENTS.filter(i => touches(tagged, i)).map(i => i.key)
+      subject: s.subject || undefined,
+      ms: (any || s.score !== 0) ? ms : undefined,
+      mk: hit.map(i => i.key)
     };
   });
 }
