@@ -22,7 +22,13 @@
 
 /* Prices are cheap and the whole point, headlines are bulky and repeat. */
 export const PX_DAYS = 30;
-export const HL_DAYS = 14;
+/* Headlines cost about 260 bytes each and the wire brings ~360 a day, so 30
+   days is roughly 2MB — read and rewritten by the feed function every ten
+   minutes, and never by the page, which gets what it needs from feed.json.
+   This bounds ENOUGH_DAYS below: a report cannot see further back than the
+   headlines are kept, and a threshold that can never be met is not caution,
+   it is a broken check that looks like caution. */
+export const HL_DAYS = 30;
 /* One day-shape row per market per session, so a year of them is small. */
 export const DS_DAYS = 400;
 
@@ -137,8 +143,16 @@ const ETDAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
   year: "numeric", month: "2-digit", day: "2-digit" });
 const dayOf = t => ETDAY.format(new Date(t));
 
-/** Below this there is nothing to say, and the report says so instead. */
-export const ENOUGH_DAYS = 20;
+/**
+ * Below this there is nothing to say, and the report says so instead.
+ *
+ * ENOUGH_DAYS must stay clear of what HL_DAYS can actually deliver. Headlines
+ * are kept HL_DAYS *calendar* days and the feed only runs on weekdays, so 30
+ * days of retention is about 21 trading days — and a threshold above that can
+ * never be met, however long the thing runs. check-history.mjs asserts the
+ * relationship rather than the numbers.
+ */
+export const ENOUGH_DAYS = 15;
 export const ENOUGH_HEADLINES = 200;
 
 /**
@@ -305,4 +319,76 @@ export function dayShapeReport(hist, bigPct = 1.5) {
     outsizedUp:   stat(rows.filter(r => r.band === "outsized" && r.z > 0)),
     outsizedDown: stat(rows.filter(r => r.band === "outsized" && r.z < 0))
   };
+}
+
+/* ---- is the regime switch set the right way round? ---------------------- */
+
+/* The question is about share prices, so it is asked of the share indices.
+   Kept as a list rather than imported from instruments.mjs because this file
+   deliberately depends on nothing. */
+const SHARE_MARKETS = ["nq", "es", "rty", "ym"];
+
+/**
+ * "What is the market worried about?" in Settings decides whether strong
+ * economic news is good or bad for share prices, and it flips the sign of every
+ * macro reading. Set it wrong and half the tool is inverted. It is a manual
+ * switch with a footnote, which is a poor way to hold the single highest-
+ * leverage setting in the thing.
+ *
+ * The record can answer it. Every score in history.json is written in the
+ * "growth" regime — the feed calls scoreAll() without one — so a **negative**
+ * macro spread means the tape has been paying the opposite of what the lexicon
+ * expected, which is what "inverse" means.
+ *
+ * The equity spread is the control and is the reason this is not simply a
+ * regime detector. If BOTH channels come out inverted, the lexicon is wrong
+ * rather than the regime, and flipping the switch would paper over that. So the
+ * verdict is withheld unless the two disagree.
+ */
+export function regimeCheck(hist, horizons = HORIZONS) {
+  const rows = forwardReturns(hist, horizons)
+    .filter(r => SHARE_MARKETS.includes(r.mkt) && r.score !== 0);
+  const macro = rows.filter(r => r.channel === "macro");
+  const equity = rows.filter(r => r.channel === "equity");
+
+  const spreadOf = (rs, m) => {
+    const up = rs.filter(r => r.score > 0 && Number.isFinite(r.ret[m])).map(r => r.ret[m]);
+    const dn = rs.filter(r => r.score < 0 && Number.isFinite(r.ret[m])).map(r => r.ret[m]);
+    return up.length && dn.length ? mean(up) - mean(dn) : null;
+  };
+
+  const out = { v: 1, horizons: {} };
+  for (const m of horizons)
+    out.horizons[m] = { macro: spreadOf(macro, m), equity: spreadOf(equity, m) };
+
+  out.headlines = new Set(macro.map(r => r.k)).size;
+  out.days = new Set(macro.map(r => dayOf(r.seen))).size;
+  out.enough = out.days >= ENOUGH_DAYS && out.headlines >= ENOUGH_HEADLINES;
+
+  /* The longest horizon that has an answer — a regime is a thing that lasts
+     months, so the four-hour reading speaks to it better than the fifteen. */
+  const longest = horizons.slice().sort((a, b) => b - a)
+    .find(m => out.horizons[m].macro !== null);
+  const at = longest != null ? out.horizons[longest] : null;
+  out.at = longest ?? null;
+
+  out.says = null;
+  out.why = "";
+  if (!out.enough) {
+    out.why = "not enough yet — " + out.days + "/" + ENOUGH_DAYS + " days, " +
+      out.headlines + "/" + ENOUGH_HEADLINES + " economic headlines";
+  } else if (!at || at.equity === null) {
+    out.why = "no company-news readings to check it against";
+  } else if (at.macro < 0 && at.equity < 0) {
+    out.why = "both economic and company news have been reading backwards, so this " +
+      "is the word list being wrong rather than the regime";
+  } else if (at.macro < 0) {
+    out.says = "inverse";
+    out.why = "economic news has been reading backwards while company news reads " +
+      "the right way round, which is what a strong economy being bad for shares looks like";
+  } else {
+    out.says = "growth";
+    out.why = "economic news has been paying the way the word list expects";
+  }
+  return out;
 }

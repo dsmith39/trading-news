@@ -22,7 +22,7 @@
  * rows and still be one observation.
  */
 import fs from "node:fs/promises";
-import { report, HORIZONS, ENOUGH_DAYS, ENOUGH_HEADLINES } from "./history.mjs";
+import { report, regimeCheck, HORIZONS, ENOUGH_DAYS, ENOUGH_HEADLINES } from "./history.mjs";
 
 const src = process.argv.slice(2).find(a => !a.startsWith("--")) || "data/history.json";
 const hist = JSON.parse(
@@ -90,6 +90,25 @@ for (const m of HORIZONS) {
     console.log("  Days matter more than headlines: everything seen on one day shares that");
     console.log("  day's drift, so a big trending session is one observation, not two hundred.");
   }
+}
+
+/* The one setting in the tool that can be checked against the tape. */
+{
+  const g = regimeCheck(hist);
+  console.log("\n" + "\u2500".repeat(72));
+  console.log("IS THE \"what is the market worried about?\" SWITCH THE RIGHT WAY ROUND?");
+  console.log("  Every score on record is written as though good economic news lifts share");
+  console.log("  prices. If that is backwards, economic readings will show a negative spread");
+  console.log("  while company readings stay positive.\n");
+  console.log("  horizon      economic news     company news");
+  for (const m of HORIZONS)
+    console.log("  " + (m + "m").padStart(7) + "   " + pct(g.horizons[m].macro).padStart(14) +
+      "   " + pct(g.horizons[m].equity).padStart(14));
+  console.log("\n  sample   " + g.headlines + " economic headlines on " + g.days + " day" +
+    (g.days === 1 ? "" : "s"));
+  console.log("  verdict  " + (g.says
+    ? g.says.toUpperCase() + " \u2014 " + g.why
+    : "none \u2014 " + g.why));
 }
 
 if (process.argv.includes("--rows")) {

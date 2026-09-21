@@ -1086,7 +1086,7 @@ const cur=()=>byK(state.cfg.market);
    instruments in their own right. */
 const QUOTE_ROWS=()=>INSTR.concat(SERIES.filter(x=>!INSTR.some(i=>i.k===x.k)));
 
-const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{}};
+const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{},regime:null};
 
 function seedLevels(px,tick){
   const r=v=>Math.round(v/tick)*tick;
@@ -2515,8 +2515,39 @@ R.brief=function(b){
 /* ----------------------------------------------------------- SETTINGS */
 R.set=function(b){
   const c=state.cfg;
-  const row=(lab,ctl,note)=>'<div style="margin-bottom:11px"><div class="lab" style="margin-bottom:4px">'+lab+'</div>'+
-    ctl+(note?'<div class="note" style="margin-top:3px">'+note+'</div>':'')+'</div>';
+
+/* What the feed's own record says about the switch above. This is the one
+   setting the tool can check on itself: every score in history.json is written
+   in the "growth" regime, so economic news reading backwards there is what
+   "inflation" looks like from the tape.
+   It withholds a verdict rather than guessing, in two different ways — too
+   small a sample, and both channels reading backwards at once, which means the
+   word list is wrong rather than the switch. */
+function regimeNote(){
+  const r=market.regime;
+  if(!r) return "";
+  const agrees=r.says&&r.says===state.cfg.regime;
+  const box=(tone,txt)=>'<div style="margin-top:7px;padding:8px 10px;border-radius:var(--r);font-size:12px;line-height:1.5;'+
+    'border:1px solid var(--line);border-left:3px solid '+tone+';background:var(--surface-2)">'+txt+'</div>';
+  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  if(!r.says)
+    return box("var(--ink-3)","<b>The tool cannot check this yet.</b> It compares what economic news "+
+      "has actually been worth against what company news has been worth, and there is "+esc(r.why)+".");
+  const said=r.says==="inverse"?"good economic news has been BAD for share prices":
+                                "good economic news has been GOOD for share prices";
+  if(agrees)
+    return box("var(--long)","<b>The record agrees with this setting.</b> Over "+r.days+" days, "+said+
+      " \u2014 "+esc(r.why)+".");
+  return box("var(--warn)","<b>The record disagrees with this setting.</b> Over "+r.days+" days, "+said+
+    ", which is the other option above. "+esc(cap(r.why))+". This one setting flips the sign of every "+
+    "reading about the economy, so it is worth a look at whether it is still right.");
+}
+
+  /* `extra` lands after the explanation rather than inside it: the regime check
+     below is a panel in its own right and nesting it in a .note div left it
+     rendering as small grey body text. */
+  const row=(lab,ctl,note,extra)=>'<div style="margin-bottom:11px"><div class="lab" style="margin-bottom:4px">'+lab+'</div>'+
+    ctl+(note?'<div class="note" style="margin-top:3px">'+note+'</div>':'')+(extra||'')+'</div>';
   let h='';
   h+=row("Appearance",
     '<select id="s-sess"><option value="night"'+(c.session==="night"?" selected":"")+'>Dark</option>'+
@@ -2527,7 +2558,7 @@ R.set=function(b){
     "This is the most important setting here. When central banks are fighting inflation, a strong jobs report is "+
     "actually bad news for shares, because it means interest rates stay high for longer and future company profits "+
     "are worth less today. When growth is the worry, the same report is good news. Set this wrong and half of what "+
-    "the tool tells you will be back to front.");
+    "the tool tells you will be back to front.",regimeNote());
   h+=row("Starting price for the practice data",
     '<input type="number" id="s-ref" value="'+c.ref+'" step="1">',
     "Only used while the prices are made up. Put in roughly where the Nasdaq-100 is actually trading, so that the "+
@@ -2758,6 +2789,10 @@ function loadSnapshot(snap){
     market.levels=market.allLevels[state.cfg.market]||market.levels;
   }
   if(snap.options&&typeof snap.options==="object") market.options=snap.options;
+  /* What the feed's own record says about the regime switch below. Computed
+     server-side because answering it means reading a history file the page has
+     no business downloading. Absent until there is enough of one. */
+  if(snap.regime&&typeof snap.regime==="object") market.regime=snap.regime;
   if(snap.typical&&typeof snap.typical==="object"){
     /* What a day normally moves, per market. A market the feed could not work
        one out for is left absent, exactly as a missing VWAP is: the day-shape

@@ -128,6 +128,11 @@ forgive a stray space.
   missing, and both made the scorer look like it worked on a day when
   everything went up. The spread is the exception: drift cancels out of a
   difference of two means, so it is fair without help.
+- **A threshold that cannot be met is a broken check, not a careful one.**
+  `ENOUGH_DAYS` was briefly 20 against a 14-day headline retention, which meant
+  the report would say "not enough yet" forever however long the feed ran.
+  Retention bounds it: `HL_DAYS` calendar days is about five-sevenths that many
+  trading days. `check-history.mjs` asserts the relationship, not the numbers.
 - **The score is not AI.** Headline sentiment is a keyword lexicon split into a
   rates channel and a risk channel; the composite is a weighted sum. Only the
   Brief app involves a model, and it only assembles a prompt for you to paste.

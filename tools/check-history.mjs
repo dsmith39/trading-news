@@ -13,7 +13,7 @@
  * correlated rows rather than days all pointed the same way: towards a scorer
  * that looked like it worked on a day when everything went up.
  */
-import { appendPull, forwardReturns, report, EMPTY, HL_DAYS, PX_DAYS,
+import { appendPull, forwardReturns, report, regimeCheck, EMPTY, HL_DAYS, PX_DAYS,
          ENOUGH_DAYS, ENOUGH_HEADLINES } from "../feed/history.mjs";
 import { scoreAll, keyOf, scoreHeadline, scoreFor, touches,
          driverSignFor } from "../feed/score.mjs";
@@ -279,6 +279,67 @@ ok("appendPull does not mutate its input", EMPTY.px.length === 0 && EMPTY.hl.len
   const old = forwardReturns(legacy, [15]);
   ok("a row recorded before this existed falls back to the one score",
      old.every(r => r.score === g.hl[0].score), old.map(r => [r.mkt, r.score]));
+}
+
+/* --- a threshold that cannot be met is a broken check, not a careful one -- */
+{
+  /* Headlines are kept HL_DAYS calendar days and the feed runs on weekdays
+     only, so the report can never see more trading days than that allows.
+     ENOUGH_DAYS was briefly set to 20 against a 14-day retention, which meant
+     "not enough yet" forever however long the thing ran. */
+  const reachable = Math.floor(HL_DAYS * 5 / 7);
+  ok("the sample threshold is reachable within retention",
+     ENOUGH_DAYS < reachable, { ENOUGH_DAYS, HL_DAYS, reachable });
+}
+
+/* --- the regime switch, checked against the tape ------------------------- */
+{
+  const DAYMS = 86400e3;
+  const MACRO_UP = "Fed signals rate cut as inflation cools";
+  const MACRO_DN = "Inflation accelerates as a hawkish Fed signals a rate hike";
+  const EQ_UP = "Nvidia raises guidance, cites strong demand";
+  const EQ_DN = "Tesla plunges after production halt";
+
+  /* `macroPays` and `equityPays` are what the tape does after each kind of
+     bullish reading: +1 rewards it, -1 punishes it. One headline per pull, each
+     with its own price four hours later, so no two share a move. Six of each
+     kind a day clears ENOUGH_HEADLINES over ENOUGH_DAYS without the fixture
+     having to run for a simulated quarter. */
+  const PER_DAY = 6;
+  const make = (days, macroPays, equityPays) => {
+    let g = EMPTY;
+    const start = Date.UTC(2026, 0, 5, 14, 0);          // a Monday, 09:00 ET
+    for (let d = 0; d < days; d++) {
+      let at = start + d * DAYMS;
+      for (let i = 0; i < PER_DAY; i++) {
+        const tag = "Day " + d + " item " + i + ": ";
+        for (const [txt, pays] of [[tag + MACRO_UP, macroPays], [tag + MACRO_DN, -macroPays],
+                                   [tag + EQ_UP, equityPays], [tag + EQ_DN, -equityPays]]) {
+          g = appendPull(g, pull(at, 20000), scoreAll(wire(txt, at)));
+          g = appendPull(g, pull(at + 240 * MIN, 20000 * (1 + pays * 0.005)), []);
+          at += MIN;
+        }
+      }
+    }
+    return g;
+  };
+
+  const growth = regimeCheck(make(20, +1, +1));
+  ok("a tape that pays the word list reads as growth", growth.says === "growth", growth);
+  ok("and it had enough to say so", growth.enough === true, [growth.days, growth.headlines]);
+
+  const inverse = regimeCheck(make(20, -1, +1));
+  ok("economic news reading backwards while company news does not reads as inverse",
+     inverse.says === "inverse", inverse);
+
+  const broken = regimeCheck(make(20, -1, -1));
+  ok("both channels backwards is the word list, not the regime", broken.says === null, broken);
+  ok("and it says which", /word list/.test(broken.why), broken.why);
+
+  const thin = regimeCheck(make(3, -1, +1));
+  ok("three days is not enough to flip the most important setting in the tool",
+     thin.says === null, thin);
+  ok("and it says how far off it is", /days/.test(thin.why), thin.why);
 }
 
 /* --- unreadable history starts a fresh one rather than throwing ---------- */

@@ -14,7 +14,7 @@
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
-import { appendPull, EMPTY } from "./history.mjs";
+import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
 
 const s3 = new S3Client({});
@@ -22,30 +22,35 @@ const KEY = process.env.FEED_KEY || "feed.json";
 const HIST_KEY = process.env.HISTORY_KEY || "history.json";
 
 /**
- * Read, append, write. Deliberately wrapped so that nothing here can fail the
- * run: feed.json is the product and is already written by the time this is
- * called, while this file is instrumentation.
+ * Read the record, refusing to guess.
  *
- * The read refuses to guess. S3 answers a request for a missing object with
- * AccessDenied rather than NoSuchKey when the caller cannot list the bucket,
- * and this role deliberately cannot — so "the object is not there" and "I am no
- * longer allowed to read it" arrive as the same error. Treating that as the
- * first run would quietly throw the record away on every pull, which is why
- * deploy.sh creates the file and anything but NoSuchKey stops here instead.
+ * S3 answers a request for a missing object with AccessDenied rather than
+ * NoSuchKey when the caller cannot list the bucket, and this role deliberately
+ * cannot — so "the object is not there" and "I am no longer allowed to read it"
+ * arrive as the same error. Treating that as the first run would quietly throw
+ * the record away on every pull, which is why deploy.sh creates the file and
+ * anything but NoSuchKey stops here instead.
  */
-async function recordHistory(snap) {
-  let prev;
+async function readHistory() {
   try {
     const got = await s3.send(new GetObjectCommand({ Bucket: process.env.SITE_BUCKET, Key: HIST_KEY }));
-    prev = JSON.parse(await got.Body.transformToString());
+    return JSON.parse(await got.Body.transformToString());
   } catch (e) {
     if (e.name !== "NoSuchKey") {
       throw new Error("cannot read " + HIST_KEY + " (" + e.name + ": " + e.message +
         ") — refusing to start a new history over the old one");
     }
-    prev = EMPTY;
     console.log("no history yet — starting one");
+    return EMPTY;
   }
+}
+
+/**
+ * Append this pull and write it back. Deliberately separate from the feed
+ * itself: feed.json is the product and is already written by the time this is
+ * called, while this file is instrumentation.
+ */
+async function writeHistory(snap, prev) {
   const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
   await s3.send(new PutObjectCommand({
     Bucket: process.env.SITE_BUCKET,
@@ -70,6 +75,21 @@ export const handler = async () => {
     return { statusCode: 503, body: "empty pull" };
   }
 
+  /* One read, used twice: the regime check needs the record, and so does the
+     append. The page cannot do this itself — history.json is large and it
+     should not be downloaded to answer one question — so the answer travels in
+     feed.json instead. */
+  let prev = null, histErr = null;
+  if (process.env.HISTORY !== "0") {
+    try { prev = await readHistory(); } catch (e) { histErr = e; }
+  }
+  if (prev) {
+    /* Instrumentation may never cost the feed: a failure here leaves the field
+       absent from feed.json and the page simply does not show it. */
+    try { snap.regime = regimeCheck(prev); }
+    catch (e) { console.error("regime check skipped — " + e.message); }
+  }
+
   await s3.send(new PutObjectCommand({
     Bucket: process.env.SITE_BUCKET,
     Key: KEY,
@@ -79,8 +99,11 @@ export const handler = async () => {
   }));
 
   if (process.env.HISTORY !== "0") {
-    try { console.log(await recordHistory(snap)); }
-    catch (e) { console.error("history not updated — " + e.name + ": " + e.message); }
+    if (histErr) console.error("history not updated — " + histErr.message);
+    else {
+      try { console.log(await writeHistory(snap, prev)); }
+      catch (e) { console.error("history not updated — " + e.name + ": " + e.message); }
+    }
   }
 
   const msg = snap.headlines.length + " headlines, " + Object.keys(snap.quotes).length +

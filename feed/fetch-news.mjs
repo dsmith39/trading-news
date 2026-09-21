@@ -12,30 +12,41 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
-import { appendPull, EMPTY } from "./history.mjs";
+import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
 
 const OUT = path.join(process.cwd(), "data", "feed.json");
 const HIST = path.join(process.cwd(), "data", "history.json");
 console.error("NQ Trading OS — fetching free news and prices");
 const snap = await snapshot();
+
+/* The record is read before the snapshot is written, because the regime check
+   travels inside feed.json: the page cannot answer "is my Settings switch the
+   right way round" by downloading a history file that is already megabytes.
+   Instrumentation must never cost the feed, so every failure below is reported
+   and then stepped over. */
+let prev = null, histErr = null;
+try {
+  prev = JSON.parse(await fs.readFile(HIST, "utf8"));
+} catch (e) {
+  /* Only an absent file is the first run. A file that exists and will not read
+     is a reason to stop, not to start a new record over the old one. */
+  if (e.code === "ENOENT") prev = EMPTY; else histErr = e;
+}
+if (prev) {
+  try { snap.regime = regimeCheck(prev); }
+  catch (e) { console.error("regime check skipped — " + e.message); }
+}
+
 await fs.mkdir(path.dirname(OUT), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(snap, null, 2));
 console.error("\nwrote " + path.relative(process.cwd(), OUT) +
   "  (" + snap.headlines.length + " headlines, " + Object.keys(snap.quotes).length + " quotes)");
+
 /* The same append the scheduled function makes on AWS, so a local run builds a
-   track record too. Instrumentation must never cost the feed: if this throws,
-   say so and keep the snapshot that was already written. */
-try {
-  let prev;
-  try {
-    prev = JSON.parse(await fs.readFile(HIST, "utf8"));
-  } catch (e) {
-    /* Only an absent file is the first run. A file that exists and will not
-       read is a reason to stop, not to start a new record over the old one. */
-    if (e.code !== "ENOENT") throw e;
-    prev = EMPTY;
-  }
+   track record too. */
+if (histErr) console.error("history not updated — " + histErr.message);
+else try {
   const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
   await fs.writeFile(HIST, JSON.stringify(hist));
   console.error("wrote " + path.relative(process.cwd(), HIST) +

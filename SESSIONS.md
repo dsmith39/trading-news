@@ -167,6 +167,84 @@ would be a finding. It currently prints "no finished sessions yet", which is
 the honest answer, plus the reason.
 
 
+### 4. The most important setting had no feedback
+
+The README has always said of the "what is the market worried about?" switch:
+*set it wrong and half the tool is inverted*. It was a dropdown with a
+paragraph under it and no way to tell.
+
+The record can answer it. Every score in `history.json` is written in the
+"growth" regime — the feed calls `scoreAll()` without one — so a **negative
+macro spread means the tape has been paying the opposite of what the lexicon
+expects**, which is what "inflation" means.
+
+The part that makes it a check rather than a detector is the control. If the
+**equity** channel is also inverted, the word list is wrong rather than the
+regime, and flipping the switch would paper over a real defect. So the verdict
+is withheld unless the two channels disagree, and it says which case it is in.
+
+It runs in the feed, not the page: answering it means reading a history file
+that is now a couple of megabytes. The verdict rides along in `feed.json` as
+half a dozen numbers, and Settings shows it under the switch — green when the
+record agrees, amber when it does not, grey with the shortfall when there is
+not enough yet. `npm run score:report` prints the working.
+
+### The bug the fourth item found in the first
+
+Writing the regime test meant building twenty days of synthetic history, which
+is how this surfaced: **`ENOUGH_DAYS` was 20 against an `HL_DAYS` of 14.**
+Headlines are dropped after fourteen calendar days, the feed runs on weekdays
+only, so the report could see at most ten trading days — and a threshold of
+twenty could never be met, however long the thing ran.
+
+It would have read as caution. "Not enough to say anything yet" forever, from a
+tool that was accumulating plenty. That is a worse failure than the one it was
+introduced to fix, because it is invisible: a check that always says the modest
+thing looks like a careful check.
+
+`HL_DAYS` is now 30 (about 21 trading days, ~2MB of headlines at the observed
+360 a day and 261 bytes each) and `ENOUGH_DAYS` is 15. The assertion added
+checks the *relationship* rather than the numbers, so the next person to change
+either one gets told:
+
+```js
+ok("the sample threshold is reachable within retention",
+   ENOUGH_DAYS < Math.floor(HL_DAYS * 5 / 7), ...);
+```
+
+### Traps found this round
+
+- **A threshold is not free-standing.** See above. Any limit expressed in days
+  is bounded by what retention keeps, and the two live in different constants
+  fifty lines apart.
+- **A passing test whose premise has moved is worse than no test.** `"dow" does
+  not match inside "down"` used the headline *"Stocks down as yields jump"*.
+  Once a yields headline legitimately reached the Dow, the assertion still
+  passed — while testing nothing about substrings at all.
+- **Nesting a panel inside a `.note` div silently restyles it.** The regime
+  verdict rendered as small grey body text because `row()` wraps its third
+  argument in `.note`. Caught only by looking at the screenshot; the assertion
+  that the text was present passed either way. Second time this session that
+  "the element exists" and "the element reads correctly" came apart.
+- **Instrumentation must not reorder the product.** The regime check needs the
+  history *before* `feed.json` is written, and the Lambda deliberately writes
+  `feed.json` first so nothing about the record can fail the feed. Resolved by
+  reading the record once, using it for both, and keeping every failure path
+  between them non-fatal — a bad read still refuses to start a new history over
+  an unreadable one.
+
+### Where this leaves things
+
+Four scoreboards now, all of them refusing to say anything yet, all of them
+saying why and how far off they are: the scorer's spread, the day-shape
+reading, the regime check, and the sample counts underneath all three. That is
+the intended state. The tool has been collecting for three days.
+
+The one item from the list that was not taken: **the lexicon still reads about
+one headline in eight.** That is a design conversation — "the score is not AI"
+is a deliberate invariant — rather than a defect to fix.
+
+
 ---
 
 ## Session 2 — 21 September 2026

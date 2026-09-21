@@ -203,6 +203,21 @@ means rates stay high for longer and future profits are discounted harder; when
 growth is the worry, the same report is good news. The switch flips the sign of
 everything read on the economy — set it wrong and half the tool is inverted.
 
+**The tool now checks it against the tape.** Every score in `history.json` is
+written as though good economic news lifts share prices. If that is backwards,
+economic readings show a negative spread while company readings stay positive,
+and the gap between the two channels is the answer. Settings shows the verdict
+under the switch; `npm run score:report` prints the working.
+
+It withholds a verdict in two different ways, both deliberate. Below 15 days and
+200 economic headlines it says how far off it is instead of guessing. And if
+*both* channels read backwards it says so and stops — that is the word list
+being wrong rather than the switch, and flipping the switch would paper over it.
+
+The check runs in the feed, not the page: answering it means reading a history
+file that is now a couple of megabytes, and the page has no business
+downloading one. The verdict travels in `feed.json` instead.
+
 ---
 
 ## Real data
