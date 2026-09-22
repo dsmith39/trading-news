@@ -89,6 +89,12 @@ node tools/check-levels.mjs    # floors and ceilings are still found rather than
 npm run serve      # drop a data/feed.json beside os/ and it behaves as deployed
 ```
 
+**Nothing in `os/index.html` is covered beyond parsing.** The four checks in
+`tools/` all test modules; the page's own runtime behaviour has no automated
+coverage at all, which is how the wire spent two sessions quietly holding four
+copies of every headline. Until that changes, a page change is not verified
+until it has been driven in a browser.
+
 `check.yml` runs exactly these. Most of them prove things **parse** — they do not
 catch runtime or environment behaviour, which is where every real defect here has
 come from. The four in `tools/` are the exceptions and the only behavioural
@@ -206,6 +212,16 @@ Cost is effectively zero — it is inside the perpetual free tiers.
   lexicon fires only with a market named before it, and "gains" additionally
   needs a number or a clause end after it. Widening that guard to every verb
   was tried and was worse: it threw away "Stock Skyrocketed Today".
+- **The page re-ingests the whole wire on every feed refresh.** `pollFeed()`
+  calls `loadSnapshot()` whenever `feed.json`'s timestamp changes, and that
+  hands all ~116 headlines back to `ingest()`. Without a dedupe on the way in,
+  a page left open held a copy per refresh — 220 entries and 55 distinct
+  headlines after four, a news factor claiming "32 stories in four hours" when
+  there were 8, and older headlines evicted by the 220-cap to make room for
+  duplicates of recent ones. The composite survived it, because everything
+  duplicated equally and a weighted mean does not notice, which is exactly why
+  nobody saw it for two sessions. `ingest()` now skips a key the wire already
+  holds and keeps the FIRST sighting.
 - **Topic words match whole words, not substrings.** `"ai"` inside "chairman"
   and `"dow"` inside "down" mis-attributed a large share of the wire before
   `topicHit()` existed. Anything matching headline text belongs in the shared

@@ -61,6 +61,59 @@ levels built from two months of trading do not move between ten-minute
 refreshes. Verified: the second local run logs "reusing today's" and skips the
 fetch entirely.
 
+### The wire was holding four copies of everything
+
+Found while checking whether any of this had been deployed — it had not, and
+looking at the live page instead turned this up. Present in `main`, so it has
+been live for two sessions.
+
+`pollFeed()` re-reads `feed.json` whenever its timestamp changes, every ten
+minutes on AWS, and hands the whole wire to `ingest()`, which pushed all of it
+unconditionally. On a page left open:
+
+```
+after 1 refresh:   116 entries, 116 distinct,  "8 stories in four hours"
+after 4 refreshes: 220 entries,  55 distinct,  "32 stories in four hours"
+```
+
+Two consequences. The count on screen was wrong and climbing. And the
+220-entry cap, which truncates by timestamp, began evicting genuinely older
+headlines to make room for duplicate copies of recent ones — so a four-hour
+window quietly became about two pulls of real news.
+
+**The composite score survived it untouched**, at +18 through all four
+refreshes, because every story duplicated equally and a weighted mean does not
+notice. That is why it lasted: the number everyone watches was right, and only
+the count beside it was wrong.
+
+`ingest()` now skips a key the wire already holds, using the same 60-character
+key the feed dedupes with. Keeping the **first** sighting rather than the
+latest is deliberate — it is when we actually saw the story, the same rule
+`feed/history.mjs` measures forward returns from. A side effect worth having:
+a headline's `id` is now stable across refreshes, so an expanded News story
+stays expanded when the feed updates, which PR #3 fixed for the two-second
+redraw and never for the ten-minute one.
+
+Verified with the test that found it (116/116 distinct and a steady count
+across four refreshes) and with a second one proving genuinely new headlines
+still arrive and still do not double.
+
+### The thing this exposed about the checks
+
+The page has **no automated coverage beyond "does it parse"**. All four
+behavioural checks test modules. This bug was in plain sight on every screen
+for two sessions and no check in the repository could have caught it, because
+none of them can run the page. `CLAUDE.md` now says so, and says a page change
+is not verified until it has been driven in a browser.
+
+### A correction to the last entry
+
+The source-cap entry claimed the live wire went from **17 sources to 39**. The
+17 came from a simulation over recorded rows, not from a live pull, so it was
+not a like-for-like comparison. Measured properly: the live **uncapped** pull
+carries 28 sources; the **capped** pull carries 36. Still a real gain, smaller
+than stated.
+
 ### A plain-English bug the same screenshot exposed
 
 The rates factor printed **"the US borrowing rate −0.70% (hurts)"** on a day

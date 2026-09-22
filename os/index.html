@@ -1206,9 +1206,29 @@ const state={
   signal:null,
   storeMode:"memory"
 };
+/* The same key the feed dedupes with, so a story the wire already holds is
+   recognised however many times it arrives. */
+const wireKey=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,60);
+
 function ingest(list,demo){
   const now=Date.now();
+  /* A story already on the wire is not a new story.
+     pollFeed() re-reads feed.json whenever it changes - every ten minutes on
+     AWS - and hands the whole wire back here. Without this guard a page left
+     open accumulated a copy per refresh: after four refreshes the wire held
+     220 entries and 55 distinct headlines, the news factor reported "32
+     stories in four hours" when there were 8, and the 220-entry cap then
+     evicted genuinely older headlines to make room for duplicates of recent
+     ones - quietly shrinking a four-hour window to about two pulls of real
+     news. The score itself survived, because everything duplicated equally
+     and a weighted mean does not notice, which is exactly why it went unseen.
+     Keeping the FIRST sighting matters: it is when we actually saw the story,
+     the same rule feed/history.mjs measures forward returns from. */
+  const seen=new Set(state.wire.map(w=>wireKey(w.txt)));
   for(const h of list){
+    const k=wireKey(h.txt);
+    if(seen.has(k)) continue;
+    seen.add(k);
     const sc=scoreHeadline(h.txt,state.cfg.regime==="inverse"?"inverse":"growth");
     state.wire.push({id:uid(),ts:h.ts||now-(h.ago||0)*60000,src:h.src||"Other",txt:h.txt,
       demo:!!demo,...sc});
@@ -1994,7 +2014,6 @@ function nearestLevels(I){
    the Nasdaq, and a reading borrowed across markets would be exactly the
    inverted record this tool spent a session removing.
    ===================================================================== */
-const aiKey=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,60);
 function applyAiScores(text,marketKey){
   let rows;
   try{
@@ -2010,7 +2029,7 @@ function applyAiScores(text,marketKey){
     if(!Number.isFinite(v)){ skipped++; continue; }
     const w=Number.isFinite(Number(r.n))?listed[Number(r.n)-1]:null;
     if(!w){ skipped++; continue; }
-    byKey[aiKey(w.txt)]={score:Math.max(-100,Math.min(100,Math.round(v))),
+    byKey[wireKey(w.txt)]={score:Math.max(-100,Math.min(100,Math.round(v))),
                          why:String(r.why||"").slice(0,120)};
     used++;
   }
@@ -2020,7 +2039,7 @@ function applyAiScores(text,marketKey){
     byK(marketKey).lab+(skipped?", and ignored "+skipped+" row"+(skipped===1?"":"s")+" it could not place":"")+"."};
 }
 /* A pasted reading counts only for the market it was asked about. */
-const aiFor=(w,I)=>(ai.market===I.k&&ai.byKey[aiKey(w.txt)])||null;
+const aiFor=(w,I)=>(ai.market===I.k&&ai.byKey[wireKey(w.txt)])||null;
 function clearAi(){ ai.market=null; ai.at=0; ai.byKey={}; }
 
 /* ------------------------------------------------------------ VERDICT */
