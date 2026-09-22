@@ -18,6 +18,7 @@ import { appendPull, forwardReturns, report, regimeCheck, EMPTY, HL_DAYS, PX_DAY
 import { scoreAll, keyOf, scoreHeadline, scoreFor, touches,
          driverSignFor } from "../feed/score.mjs";
 import { byKey } from "../feed/instruments.mjs";
+import { publisherOf } from "../feed/core.mjs";
 
 let failed = 0;
 const ok = (name, cond, extra) => {
@@ -340,6 +341,53 @@ ok("appendPull does not mutate its input", EMPTY.px.length === 0 && EMPTY.hl.len
   ok("three days is not enough to flip the most important setting in the tool",
      thin.says === null, thin);
   ok("and it says how far off it is", /days/.test(thin.why), thin.why);
+}
+
+/* --- one story, one vote --------------------------------------------------- */
+/* Aggregators append the publisher to the title. The dedupe key is built from
+   the title, so " - Reuters", " - reuters.com" and " By Reuters" were three
+   different stories: the same Reuters piece voted three times in a weighted
+   average while an exclusive voted once. */
+{
+  const head = "Wall St set for higher open as AI stocks rise, oil slides";
+  const same = [head + " - Reuters", head + " - reuters.com", head + " By Reuters",
+                head + " | marketscreener.com"];
+  const keys = new Set(same.map(t => keyOf((publisherOf(t) || {}).head || t)));
+  ok("every byline of one story collapses to one key", keys.size === 1, [...keys]);
+
+  /* And the other direction, which is the expensive mistake: a dash that is
+     part of the headline must survive. */
+  const keep = ["CATL develops US-specific battery despite trade restrictions – report",
+                "U.S. Treasury Investors Flock to 2-Year Notes as Yields Near 4.75%",
+                "Nasdaq 100 - what to watch"];
+  for (const t of keep)
+    ok("kept whole: " + t.slice(0, 44), (publisherOf(t) || { head: t }).head === t ||
+       publisherOf(t) === null, publisherOf(t));
+}
+
+/* --- the everyday price verbs, and the senses they must not catch --------- */
+{
+  const sc = t => scoreHeadline(t, "normal").score;
+  ok("a market rising reads bullish", sc("Dow Jones Futures Rise as yields sit at 5%") > 0);
+  ok("a market falling reads bearish", sc("Equity Markets Fall Intraday") < 0);
+  ok("an index advancing counts", sc("S&P 500, Nasdaq advance, turning the page") > 0);
+
+  /* Each of these broke a naive verb list, and each one has a market word in
+     it, so only the ordering rule saves them. */
+  ok("\"gains\" as a noun is not a price move",
+     sc("AI gains' distribution will shape inflation, ECB's Panetta says") === 0);
+  ok("the season is not a price move",
+     sc("3 Reasons to Buy Nvidia in the Fall") === 0);
+  ok("\"gains\" meaning acquires is not a price move",
+     sc("SpaceX Gains Nasdaq-100 Weight, Which Holdings May Funds Need to Trim?") === 0);
+  ok("a selloff named in an opinion piece is not a reading",
+     sc("I Keep Buying Nvidia Over and Over Despite The Tech Selloff") === 0);
+
+  /* The mild verbs are weaker evidence and must score below the dramatic ones,
+     or a routine day reads as loudly as a crash. */
+  const mild = Math.abs(sc("Nasdaq futures slip in early trade"));
+  const loud = Math.abs(sc("Nasdaq futures plunge in early trade"));
+  ok("a slip scores less than a plunge", mild > 0 && mild < loud, [mild, loud]);
 }
 
 /* --- unreadable history starts a fresh one rather than throwing ---------- */

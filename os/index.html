@@ -767,7 +767,27 @@ const LEX_EQ=[
   [/export (ban|curb|restriction)|blacklist|entity list/i,-50],[/outage|breach|hack(ed)?|ransomware/i,-34],
   [/chip (curb|ban|restriction)/i,-52],[/guidance (below|light|soft)/i,-50],
   [/tariff/i,-36],[/escalat(es|ion)|strikes?|invasion|conflict widens/i,-40],
-  [/bankrupt|default|insolven/i,-60],[/capitulat|liquidation|margin call/i,-45]
+  [/bankrupt|default|insolven/i,-60],[/capitulat|liquidation|margin call/i,-45],
+  /* The everyday price verbs. The lexicon learned the dramatic ones first -
+     surge, soar, plunge, crater - and skipped rise, gain, fall, slip, which are
+     far commoner in a headline. Three things keep them from misfiring:
+       - they score half what the dramatic ones do, because they are weaker
+         evidence and a false positive should cost little;
+       - they only fire when a MARKET is named first, which is what separates
+         "Nasdaq futures rise" from "AI gains' distribution will shape
+         inflation" and from "3 Reasons to Buy Nvidia in the Fall";
+       - "gains" is split out because it also means "acquires". A price gain is
+         followed by a number or the end of the clause; "gains significance"
+         and "Gains Nasdaq-100 Weight" are followed by their object, which a
+         price move never is. Applying that trailing guard to every verb was
+         tried first and was worse: it also threw away "Stock Skyrocketed
+         Today" and "Futures Rise as yields sit at 5%".
+       - bare "higher" and "lower" are not in the list at all. They are
+         adjectives far more often than verbs, and "Stocks To Watch As Higher
+         Treasury Yields" is about yields, not about stocks going up. */
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\b(rises?|rose|advances?|advanced|climbs?|climbed|rallies|rallied|rebounds?|rebounded|bounces?|bounced|skyrockets?|skyrocketed|zoomed)\b/i,24],
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\b(falls?|fell|slips?|slipped|declines?|declined|drops?|dropped|retreats?|retreated|sinks?|sank|sags?|sagged|sell-?off)\b/i,-24],
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\bgain(s|ed)?\b(?=[ \t]*(?:[\d$£€]|$|[,;:]))/i,24]
 ];
 const LEX_MACRO=[
   [/inflation (cool|ease|slow|fall|decelerat)/i,58],[/(cooler|softer|below) (than )?(expected|forecast|consensus)/i,52],
@@ -851,10 +871,27 @@ function marketScore(r,driverSign,holdsCompanies){
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
+/* A headline is usually two or three clauses, and they can point opposite
+   ways. "Equity Markets Fall Intraday; Treasury Yields Jump" is bearish for
+   shares twice over - but running the equity word list across the whole string
+   let "jump" score the SHARES side as a rally, and the two halves cancelled to
+   nearly nothing.
+   So the equity list reads only the clauses that are not about a macro price,
+   and the macro list only the ones that are. Splitting on commas and
+   semicolons alone is deliberate: "as", "after" and "amid" also join clauses,
+   and also appear in the middle of perfectly ordinary ones. */
+function clauses(s){
+  const parts=String(s).split(/\s*[;,]\s*/).filter(x=>x.length>3);
+  return parts.length>1?parts:[String(s)];
+}
+
 function scoreHeadline(text,regime){
   const s=String(text||""); let eq=0,mac=0,hits=[];
-  for(const [re,w] of LEX_EQ)   if(re.test(s)){eq+=w; hits.push([re.source.slice(0,28),w]);}
-  for(const [re,w] of LEX_MACRO)if(re.test(s)){mac+=w; hits.push([re.source.slice(0,28),w]);}
+  const cs=clauses(s);
+  const eqText=cs.filter(c=>!(MACRO_SUBJECT.test(c)&&!EQ_SUBJECT.test(c))).join(" ; ")||s;
+  const macText=cs.filter(c=>MACRO_SUBJECT.test(c)).join(" ; ")||s;
+  for(const [re,w] of LEX_EQ)   if(re.test(eqText)){eq+=w; hits.push([re.source.slice(0,28),w]);}
+  for(const [re,w] of LEX_MACRO)if(re.test(macText)){mac+=w; hits.push([re.source.slice(0,28),w]);}
   if(eq&&!EQ_SUBJECT.test(s)&&MACRO_SUBJECT.test(s)){eq=0;hits.push(["macro subject, not equity",0]);}
   const negated=/\bnot\b|\bdenies\b|\bdespite\b|\bfails to\b/i.test(s);
   if(negated){eq*=-.55;mac*=-.55;}

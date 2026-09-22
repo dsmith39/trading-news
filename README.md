@@ -227,10 +227,45 @@ publisher put on it, a horizon with no price near it stays blank rather than
 reaching for the nearest bar, and a headline is recorded once however many pulls
 repeat it.
 
-What it already says: the lexicon gives a non-zero reading to about **one
-headline in eight**. That is why the news factor's weight scales with how much
-of the wire it could actually read, and it is the argument for replacing the
-lexicon rather than tuning it.
+### How much of the news it can actually read
+
+"One headline in eight" was the old figure, and it was measuring the wrong
+thing: three quarters of the wire is ex-dividend reminders, insider sales of
+1,400 shares and personal-finance filler, none of which *should* score. The
+number that matters is coverage among the headlines that reach this market at
+all, and three changes moved it:
+
+| | relevant share of the wire | of those, readable |
+|---|---|---|
+| before | 26% | 41% |
+| after | **51%** | **62%** |
+
+- **One story, one vote.** Aggregators append the publisher — `- Reuters`,
+  `- reuters.com`, `By Reuters`, `| marketscreener.com` — and the dedupe key is
+  built from the title, so the same syndicated piece entered the wire four
+  times and voted four times in a weighted average. Now stripped, conservatively
+  enough that *"CATL develops US-specific battery despite trade restrictions –
+  report"* keeps its dash.
+- **No source is allowed to be the wire.** Yahoo Finance and Nasdaq were 67% of
+  everything carried, at 16% and 8% readable, and because the wire is capped at
+  120 and sorted by recency their volume crowded everyone else out. Capping each
+  source at 15 took the live wire from 17 sources to 39.
+- **The everyday price verbs.** The lexicon knew *surge, soar, plunge, crater*
+  and not *rise, gain, fall, slip*, which are far commoner. They score half as
+  much, because they are weaker evidence, and they only fire when a market is
+  named first — which is what separates "Nasdaq futures rise" from "AI gains'
+  distribution will shape inflation" and from "3 Reasons to Buy Nvidia in the
+  Fall".
+
+A headline is also read one clause at a time now. *"Equity Markets Fall
+Intraday; Treasury Yields Jump"* is bearish twice over, and reading the whole
+string at once let *jump* score the **shares** side as a rally, so the two
+halves cancelled to nearly nothing.
+
+What is left unread is mostly not lexicon-shaped at all: corporate actions
+("Amazon taps the UK bond market to fund its AI buildout"), index mechanics
+("SpaceX Nasdaq-100 reweighting fuels passive demand" — forced buying, and no
+keyword will ever catch it), and opinion headlines that correctly score zero.
 
 ### One setting matters more than all the others
 

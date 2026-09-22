@@ -30,6 +30,30 @@ const strip = s => s
   .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, m => ENT[m] || " ")
   .replace(/\s+/g, " ").trim();
 
+/**
+ * Aggregators append the publisher to the title: " - Reuters", " - reuters.com",
+ * " By Reuters", " | CNBC". The original rule wanted a capitalised name with no
+ * dot and only ran on the Google News feeds, so "- reuters.com" and
+ * "By Reuters" survived — and because the dedupe key is built from the title,
+ * one syndicated story entered the wire up to four times and voted four times
+ * in a weighted average, while an exclusive voted once.
+ *
+ * Stripping this is a judgement call in both directions, so it is deliberately
+ * conservative: a domain always goes, a short capitalised name goes, and what
+ * is left has to still look like a headline. "CATL develops US-specific
+ * battery despite trade restrictions – report" keeps its dash.
+ */
+const SUFFIX = /\s+(?:[-\u2013\u2014|]|[Bb]y)\s+([A-Za-z][A-Za-z0-9 .&\u2019'-]{1,32})\s*$/;
+export function publisherOf(txt) {
+  const m = SUFFIX.exec(txt);
+  if (!m) return null;
+  const pub = m[1].trim(), head = txt.slice(0, m.index).trim();
+  if (head.length < 25) return null;
+  if (/\.[a-z]{2,6}$/.test(pub)) return { head, pub };
+  if (pub.split(/\s+/).length <= 4 && /^[A-Z]/.test(pub)) return { head, pub };
+  return null;
+}
+
 export function parseFeed(xml, src) {
   const out = [];
   for (const it of xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/g) || []) {
@@ -37,9 +61,13 @@ export function parseFeed(xml, src) {
     const date = (it.match(/<(pubDate|published|updated|dc:date)[^>]*>([\s\S]*?)<\/\1>/) || [])[2];
     if (!title) continue;
     let txt = strip(title), source = src;
-    /* Google News appends " - Publisher"; keep the publisher as the source */
-    const m = txt.match(/^(.*?)\s+-\s+([A-Z][\w .&'-]{2,28})$/);
-    if (m && src === "Other") { txt = m[1]; source = m[2]; }
+    const p = publisherOf(txt);
+    if (p) {
+      txt = p.head;
+      /* Only the aggregator feeds carry someone else's byline worth keeping;
+         on a publisher's own feed the source is already right. */
+      if (src === "Other" && /^[A-Z]/.test(p.pub) && !/\.[a-z]{2,6}$/.test(p.pub)) source = p.pub;
+    }
     if (!txt || txt.length < 12) continue;
     const ts = date ? Date.parse(strip(date)) : Date.now();
     out.push({ txt, src: source, ts: Number.isFinite(ts) ? ts : Date.now() });
@@ -65,8 +93,37 @@ export async function headlines() {
     }
   });
   rows.sort((a, b) => b.ts - a.ts);
-  log("  " + ok + "/" + jobs.length + " feeds answered, " + rows.length + " fresh headlines");
-  return rows.slice(0, 120);
+
+  /* One source is not allowed to be the wire.
+   *
+   * Measured over 1,118 recorded headlines: Yahoo Finance and Nasdaq were 67%
+   * of everything the feed carried, and 16% and 8% of their output could be
+   * read at all — a flood of ex-dividend reminders, insider sales of 1,400
+   * shares and personal-finance filler. Because the wire is capped at 120 and
+   * sorted by recency, that volume crowded out the sources that answer.
+   *
+   * Capping each source and keeping its most recent, on the same 120-headline
+   * wire:
+   *
+   *     cap    relevant to NQ   readable   distinct sources
+   *     none        40 (33%)       55%           17
+   *       25        50 (42%)       54%           22
+   *       15        60 (50%)       55%           28
+   *       12        68 (57%)       56%           33
+   *
+   * The readable rate barely moves; what changes is how much of the wire is
+   * about this market at all. 15 rather than 12 leaves room for a source that
+   * is genuinely carrying a story on a busy day. */
+  const PER_SOURCE = 15;
+  const perSource = new Map(), capped = [];
+  for (const r of rows) {
+    const n = (perSource.get(r.src) || 0) + 1;
+    perSource.set(r.src, n);
+    if (n <= PER_SOURCE) capped.push(r);
+  }
+  log("  " + ok + "/" + jobs.length + " feeds answered, " + rows.length + " fresh headlines from " +
+      perSource.size + " sources, " + capped.length + " after the per-source cap");
+  return capped.slice(0, 120);
 }
 
 /* --- quotes, and the session levels the structure factor needs --- */

@@ -77,6 +77,99 @@ read wrong on screen. The assertions test what the code computes; only looking
 at it tests what it says.
 
 
+### Reading the news better
+
+Asked how to make the app read the news better. The first finding was that the
+tool was better than its own headline number claimed. "One headline in eight"
+was measured over the whole wire, and three quarters of the wire is ex-dividend
+reminders, insider sales of 1,400 shares and "He Has Four IRAs and One RMD" —
+filler that *should* score zero. The number that matters is coverage among
+headlines that reach this market, and it was 41%, not 12%.
+
+A filler filter was written and thrown away. Seven rules caught 12% of the wire
+and moved coverage 19% → 21% while costing real headlines ("Intel surges 12%",
+"Nasdaq Futures Spike 1.1%"). Measuring it was what killed it.
+
+What did work, measured on 1,118 recorded headlines and then on a live pull:
+
+| | relevant share of the wire | of those, readable |
+|---|---|---|
+| before | 26% | 41% |
+| after | **51%** | **62%** |
+
+**One story, one vote.** The dedupe key is built from the title, and
+aggregators append the publisher. The old stripper wanted a capitalised name
+with no dot and only ran on Google News feeds, so these were three stories:
+
+```
+- Reuters        wallstsetforhigheropenasaistocksriseoilslidesreuters
+- reuters.com    wallstsetforhigheropenasaistocksriseoilslidesreuterscom
+By Reuters       wallstsetforhigheropenasaistocksriseoilslidesbyreuters
+```
+
+One syndicated Reuters piece voted four times in a weighted average while an
+exclusive voted once. 44 duplicate stories collapse; the live wire now carries
+zero. Deliberately conservative in the other direction — *"CATL develops
+US-specific battery despite trade restrictions – report"* keeps its dash.
+
+**No source is allowed to be the wire.** The biggest single win, and it touches
+no scoring at all. Yahoo Finance and Nasdaq were 67% of everything carried, at
+16% and 8% readable; because the wire is capped at 120 and sorted by recency,
+their volume crowded everyone else out.
+
+```
+cap    relevant to NQ   readable   distinct sources
+none        40 (33%)       55%           17
+  25        50 (42%)       54%           22
+  15        60 (50%)       55%           28
+  12        68 (57%)       56%           33
+```
+
+The readable *rate* barely moves; what changes is how much of the wire is about
+this market at all. Capped at 15 rather than 12 to leave room for a source
+genuinely carrying a story on a busy day. The live pull went from 17 sources to
+39.
+
+**The everyday price verbs**, which the lexicon had skipped entirely — it knew
+*surge, soar, plunge, crater* and not *rise, gain, fall, slip*. Three attempts:
+
+1. A plain verb list took coverage 41% → 53% and brought "AI **gains**'
+   distribution", "3 Reasons to Buy Nvidia in the **Fall**", "SpaceX **Gains**
+   Nasdaq-100 Weight" and "Despite The Tech **Selloff**" with it.
+2. Requiring a market word *before* the verb killed all four and gave 49%.
+3. A trailing-word guard on every verb — meant to catch "gains significance" —
+   also threw away "Stock Skyrocketed **Today**" and "Futures Rise **as** yields
+   sit at 5%". Reverted to the guard on "gains" alone, which is the only verb
+   that also means *acquires*. Final: **46%**, with every false positive at
+   zero and no legitimate reading lost.
+
+Bare "higher" and "lower" are not in the list at all. They are adjectives far
+more often than verbs, and "Stocks To Watch As Higher Treasury Yields" is about
+yields.
+
+**A headline is clauses, and they can disagree.** Writing the test for the
+verbs turned up a defect older than any of this: *"Equity Markets Fall
+Intraday; Treasury Yields Jump"* scored **−5**. Both halves are bearish for the
+Nasdaq, but "jump" is in the equity word list, so the yields clause scored the
+*shares* side as a rally and the two halves nearly cancelled. The equity list
+now reads only the clauses that are not about a macro price, and the macro list
+only the ones that are. That headline now scores −48. Split on commas and
+semicolons alone: "as", "after" and "amid" also join clauses, and also sit
+inside perfectly ordinary ones.
+
+Regression over all 1,118 recorded headlines: 37 newly readable, and exactly
+**one sign flip** — "Stocks Decline, 10-Year Treasury Yield Touches 5% Amid Oil
+Surge" from +6 to −36, which is the same clause bug being corrected.
+
+### What is still unread, and why it is not a lexicon problem
+
+The 54% that remains is mostly not lexicon-shaped: corporate actions ("Amazon
+taps the UK bond market to fund its AI buildout"), index mechanics ("SpaceX
+Nasdaq-100 reweighting fuels passive demand" — that is forced buying, and no
+keyword will ever catch it), and opinion headlines that correctly score zero
+("Is It Too Late To Buy Microsoft Stock After Its Summer Run?").
+
+
 ---
 
 ## Session 3 — 21 September 2026

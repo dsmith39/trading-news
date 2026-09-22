@@ -172,6 +172,18 @@ Cost is effectively zero — it is inside the perpetual free tiers.
   there" and "not allowed" arrive identically. Never resolve that ambiguity in
   favour of "not there": `deploy.sh` creates `history.json` and the function
   refuses to start a new record over an unreadable one.
+- **A headline is clauses, and they can disagree.** "Equity Markets Fall
+  Intraday; Treasury Yields Jump" is bearish twice over, and reading the whole
+  string at once let "jump" score the shares side as a rally. The equity word
+  list reads only the clauses that are not about a macro price; the macro list
+  reads only the ones that are. Split on commas and semicolons alone — "as",
+  "after" and "amid" join clauses but also sit inside perfectly ordinary ones.
+- **A word for a price moving has another sense, and usually a commoner one.**
+  "Gains" means acquires, "fall" is a season, "higher" is an adjective, and
+  "selloff" appears in opinion pieces about buying. Every price verb in the
+  lexicon fires only with a market named before it, and "gains" additionally
+  needs a number or a clause end after it. Widening that guard to every verb
+  was tried and was worse: it threw away "Stock Skyrocketed Today".
 - **Topic words match whole words, not substrings.** `"ai"` inside "chairman"
   and `"dow"` inside "down" mis-attributed a large share of the wire before
   `topicHit()` existed. Anything matching headline text belongs in the shared
