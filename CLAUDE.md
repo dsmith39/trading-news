@@ -57,6 +57,7 @@ feed/instruments.mjs   the sixteen markets, and what drives each of them
 feed/score.mjs         the headline scorer - a second copy of the page's block
 feed/dayshape.mjs      the pre-open size reading - also a second copy of a page block
 feed/dayshape-study.mjs  local CLI -> where that reading's numbers come from
+feed/levels.mjs        floors and ceilings from sixty days of hourly bars
 feed/history.mjs       the track record: prices in, forward returns and day shapes out
 feed/fetch-news.mjs    local CLI -> data/feed.json + data/history.json
 feed/score-report.mjs  local CLI -> what the scorer has been worth
@@ -78,17 +79,18 @@ bash -n aws/deploy.sh
 node tools/check-shared.mjs    # the page's copies of the shared blocks still match
 node tools/check-history.mjs   # the forward-return bookkeeping still holds
 node tools/check-dayshape.mjs  # the day-shape reading still refuses to flatter itself
+node tools/check-levels.mjs    # floors and ceilings are still found rather than invented
 npm run serve      # drop a data/feed.json beside os/ and it behaves as deployed
 ```
 
 `check.yml` runs exactly these. Most of them prove things **parse** — they do not
 catch runtime or environment behaviour, which is where every real defect here has
-come from. The three in `tools/` are the exceptions and the only behavioural
+come from. The four in `tools/` are the exceptions and the only behavioural
 checks in the repo: they guard the places where being wrong leaves no trace — a
 shared block that has drifted out of step with the page, a forward return
-measured from the wrong moment, and a day-shape reading sized against a yardstick
-that already knows how the day went. Add to them rather than starting a
-framework.
+measured from the wrong moment, a day-shape reading sized against a yardstick
+that already knows how the day went, and a ceiling invented above a market that
+has never traded there. Add to them rather than starting a framework.
 
 A change to the page that touches a shared block is easiest to get right by
 editing the module and copying the block over wholesale, rather than typing the
@@ -133,6 +135,11 @@ forgive a stray space.
   the report would say "not enough yet" forever however long the feed ran.
   Retention bounds it: `HL_DAYS` calendar days is about five-sevenths that many
   trading days. `check-history.mjs` asserts the relationship, not the numbers.
+- **A level is found, never projected.** Floors and ceilings come from prices
+  the market has actually been turned back at, plus round numbers, and nothing
+  else. When a market is at its highest in sixty days there is genuinely nothing
+  above it, and the page says so — drawing a ceiling above an all-time high
+  would be inventing data in the one place a trader would act on it.
 - **The score is not AI.** Headline sentiment is a keyword lexicon split into a
   rates channel and a risk channel; the composite is a weighted sum. Only the
   Brief app involves a model, and it only assembles a prompt for you to paste.

@@ -77,6 +77,13 @@ export function appendPull(prev, snap, scored, shapes) {
                 ms: r.ms || undefined, mk: r.mk });
   }
 
+  /* Floors and ceilings are built from sixty days of hourly bars, so they move
+     slowly, and working them out costs a fetch per market. They are computed
+     once a day and carried forward here — this file is the only thing in the
+     stack that persists between pulls. */
+  if (snap.sr && Object.keys(snap.sr).length) h.sr = { d: dayOf(t), lv: snap.sr };
+  else if (prev && prev.sr) h.sr = prev.sr;
+
   /* The pre-open day-shape reading, once per market per session. The feed runs
      every ten minutes, so the window holds nine pulls; the first one to see a
      market wins and the rest are ignored. Rewriting it at 9:20 with a gap that

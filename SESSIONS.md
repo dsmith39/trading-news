@@ -9,6 +9,76 @@ records a decision, a constraint, or a defect; a typo fix is not worth an entry.
 
 ---
 
+## Session 4 — 22 September 2026
+
+### Floors and ceilings
+
+Asked for support and resistance. The console had the session levels already —
+yesterday's range, the overnight range, the first hour, the day's average price
+— and those answer the next hour and nothing past it. On 21 September the index
+ran 2.96% and left every one of them far below; between the price and thin air
+there was nothing on screen at all.
+
+`feed/levels.mjs` finds the other kind, from sixty days of hourly bars:
+
+- **Swing pivots**, a bar whose high beats every bar three either side, then
+  clustered — a price turned at five times is one level, not five.
+- **Strength** from touches, recency (halving over 30 days) and whether it has
+  been *both* a floor and a ceiling, which is the one that matters.
+- **Round numbers**, aimed at about a third of a per cent apart. The first
+  attempt aimed at "a nice number near the price" and produced 31,000 / 32,000
+  / 33,000 for the Nasdaq — true and useless. A round number that has also been
+  tested merges with the cluster and gets stronger.
+
+Three rules, all of them load-bearing:
+
+- **A price touched once is not a level**, it is a coincidence with a price
+  attached.
+- **Nothing is projected.** The Nasdaq is at its highest in sixty days, so
+  there are no swing ceilings above it, and the panel says *nothing above it on
+  the record* in those words. Drawing a ceiling above an all-time high would be
+  inventing data in the one place someone would act on it.
+- **Distance is capped** against how far this market has actually ranged, not a
+  number picked in advance.
+
+**The ranking was wrong first time and the screenshot caught it.** Ranked by
+strength alone, the Nasdaq's floors were four levels between 3.6% and 4.6%
+away — all genuinely strong, 12 to 20 touches each — while today's average
+price 0.8% below did not make the list. Nobody trades against a wall that far
+off. Relevance is now strength discounted by distance *measured in normal
+days*, reusing the day-shape yardstick so "far" means the same thing in a calm
+week and a violent one. Floors now read: today's average price (1.2 days), the
+first hour's high (1.7), the overnight high (2.9), then the 18-touch wall
+(6.0) — which is worth knowing about precisely because it is where a stop
+belongs.
+
+The same distance figure is printed for the reader: *"245 away · 0.79% · 1.2
+normal days"*. Points alone say nothing until you know what a normal day is.
+
+Worked out **once a session**, cached in `history.json` and carried forward —
+sixty days of hourly bars for sixteen markets is 1.6MB and 5.3 seconds, and
+levels built from two months of trading do not move between ten-minute
+refreshes. Verified: the second local run logs "reusing today's" and skips the
+fetch entirely.
+
+### A plain-English bug the same screenshot exposed
+
+The rates factor printed **"the US borrowing rate −0.70% (hurts)"** on a day
+falling yields were the best thing happening to the Nasdaq. The score was right
+(+16, correctly positive); the words said the opposite of it.
+
+`driverPush()` labelled off the *sign of the driver* — `tnx: -1` means "this
+going up is bad here" — rather than off what the move was actually doing. It
+now reads "(helping)", "(hurting)" or "(barely moving)" from `sign × pct`, the
+same quantity that feeds the score.
+
+That is the third time this session that a thing which passed every assertion
+read wrong on screen. The assertions test what the code computes; only looking
+at it tests what it says.
+
+
+---
+
 ## Session 3 — 21 September 2026
 
 Four things the day-shape work surfaced but did not fix. Taken in order of how

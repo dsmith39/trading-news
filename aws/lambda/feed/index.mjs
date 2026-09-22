@@ -16,6 +16,7 @@ import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
 import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
+import { levelsAll } from "./levels.mjs";
 
 const s3 = new S3Client({});
 const KEY = process.env.FEED_KEY || "feed.json";
@@ -64,9 +65,33 @@ async function writeHistory(snap, prev) {
          hist.ds.length + " day-shape readings on record";
 }
 
+const ETD = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
+  year: "numeric", month: "2-digit", day: "2-digit" });
+
 export const handler = async () => {
   const started = Date.now();
-  const snap = await snapshot();
+
+  /* The record is read FIRST, because two things need it before feed.json is
+     written: the regime check, and knowing whether today's floors and ceilings
+     have already been worked out. */
+  let prev = null, histErr = null;
+  if (process.env.HISTORY !== "0") {
+    try { prev = await readHistory(); } catch (e) { histErr = e; }
+  }
+
+  /* Sixty days of hourly bars per market is a real download and the levels it
+     produces barely move inside a day. Once a session is enough; the rest of
+     the day carries the answer forward. Without a record to cache in, it is
+     recomputed every pull, which is correct but wasteful — hence the log line. */
+  const today = ETD.format(new Date());
+  let sr = prev && prev.sr && prev.sr.d === today ? prev.sr.lv : null;
+  if (sr) console.log("floors and ceilings: reusing today's");
+  else {
+    try { sr = await levelsAll(); }
+    catch (e) { console.error("levels skipped — " + e.message); sr = null; }
+  }
+
+  const snap = await snapshot(sr ? { sr } : undefined);
 
   /* A pull where every feed failed would blank the wire — keep the last good
      snapshot instead of publishing an empty one. */
@@ -75,14 +100,6 @@ export const handler = async () => {
     return { statusCode: 503, body: "empty pull" };
   }
 
-  /* One read, used twice: the regime check needs the record, and so does the
-     append. The page cannot do this itself — history.json is large and it
-     should not be downloaded to answer one question — so the answer travels in
-     feed.json instead. */
-  let prev = null, histErr = null;
-  if (process.env.HISTORY !== "0") {
-    try { prev = await readHistory(); } catch (e) { histErr = e; }
-  }
   if (prev) {
     /* Instrumentation may never cost the feed: a failure here leaves the field
        absent from feed.json and the page simply does not show it. */

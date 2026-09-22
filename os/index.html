@@ -242,6 +242,21 @@ tr:last-child td{border-bottom:0}
 .shape .odds div{min-width:74px}
 .shape .odds b{display:block;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
 .shape .odds i{font-style:normal;color:var(--ink-3)}
+/* Floors and ceilings. One row per level: the price, how far off it is, and
+   why it is a level at all. */
+.lvrow{display:grid;grid-template-columns:auto auto 1fr;gap:8px;align-items:baseline;
+  padding:5px 8px;border-radius:var(--r);border:1px solid var(--line-soft);margin-bottom:3px;
+  background:var(--surface-2);font-size:12px}
+.lvrow.today{border-color:var(--line);border-left:2px solid var(--ink-3)}
+.lvrow b{font-size:13px;font-weight:700}
+.lvrow .d{color:var(--ink-3);font-size:11px;white-space:nowrap}
+.lvrow .w{color:var(--ink-2);font-size:11.5px;line-height:1.4}
+.lvnow{display:flex;gap:8px;align-items:baseline;margin:7px 0;padding:5px 8px;
+  border-radius:var(--r);border:1px solid var(--warn);font-size:12px}
+.lvnow b{font-size:14px;font-weight:800;color:var(--warn)}
+.lvnow span{color:var(--ink-2);font-size:11.5px}
+[data-mode="phone"] .lvrow{grid-template-columns:auto 1fr;font-size:13px}
+[data-mode="phone"] .lvrow .w{grid-column:1/-1}
 .gate.ok b{color:var(--long)}
 
 /* ============================ WIRE ============================ */
@@ -1086,7 +1101,7 @@ const cur=()=>byK(state.cfg.market);
    instruments in their own right. */
 const QUOTE_ROWS=()=>INSTR.concat(SERIES.filter(x=>!INSTR.some(i=>i.k===x.k)));
 
-const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{},regime:null};
+const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{},regime:null,sr:{}};
 
 function seedLevels(px,tick){
   const r=v=>Math.round(v/tick)*tick;
@@ -1221,7 +1236,14 @@ function driverPush(I,keys){
     if(!keys.includes(k)) continue;
     const ser=market.q[k]; if(!ser) continue;
     sc+=sign*ser.pct*(DRIVER_SCALE[k]||10);
-    parts.push(DRIVER_NAME[k]+" "+sgn(ser.pct)+"%"+(sign>0?" (helps)":" (hurts)"));
+    /* "(helps)" describes what this move is doing right now, not what the
+       series does in general. Labelling off `sign` alone printed "the US
+       borrowing rate -0.70% (hurts)" on a day falling yields were the single
+       best thing happening to the Nasdaq -- the score was right and the words
+       said the opposite of it. */
+    const push=sign*ser.pct;
+    parts.push(DRIVER_NAME[k]+" "+sgn(ser.pct)+"%"+
+      (Math.abs(push)<0.5?" (barely moving)":push>0?" (helping)":" (hurting)"));
   }
   return parts.length?{score:Math.round(clamp(sc,-100,100)),parts}:null;
 }
@@ -1801,6 +1823,124 @@ const contractName=(I,micro,n)=>{
   return one+(n===1?"":"s");
 };
 
+
+/* =====================================================================
+   FLOORS AND CEILINGS
+   The prices this market is likely to be turned at: the session levels the
+   page works out for itself, plus the ones the feed found in sixty days of
+   hourly bars, ranked together. Nothing here is projected — when a market is
+   at its highest in sixty days there is genuinely nothing above it, and the
+   panel says so rather than drawing a line out of thin air.
+   ===================================================================== */
+const SESSION_LEVELS=[
+  ["vwap","today's average price",8],
+  ["pdh","yesterday's high",7],   ["pdl","yesterday's low",7],
+  ["pdc","where yesterday finished",6],
+  ["onh","the overnight high",5], ["onl","the overnight low",5],
+  ["ibh","the first hour's high",5],["ibl","the first hour's low",5]
+];
+function whyLevel(x){
+  if(x.extreme==="high") return "the highest it has been in sixty days";
+  if(x.extreme==="low")  return "the lowest it has been in sixty days";
+  if(x.touches>=2){
+    let s="turned back here "+x.touches+" times, last "+
+      (x.age<1?"today":x.age<2?"yesterday":Math.round(x.age)+" days ago");
+    if(x.flipped) s+=", and it has been both a floor and a ceiling";
+    if(x.round)   s+=" — and it is a round number";
+    return s;
+  }
+  return "a round number, which traders watch whether or not it has stopped anything before";
+}
+function floorsAndCeilings(I){
+  const q=market.q[I.k]; if(!q||!Number.isFinite(q.last)) return null;
+  const spot=q.last, L=market.allLevels[I.k]||{}, rows=[];
+  for(const [k,lab,st] of SESSION_LEVELS)
+    if(Number.isFinite(L[k])) rows.push({px:L[k],why:lab,strength:st,today:true});
+  const sr=market.sr[I.k];
+  if(sr) for(const x of (sr.res||[]).concat(sr.sup||[]))
+    if(Number.isFinite(x.px)) rows.push({px:x.px,why:whyLevel(x),strength:x.strength||1});
+  if(!rows.length) return null;
+
+  /* Two levels a tenth of a per cent apart are one level. Keep the stronger
+     and let it carry both reasons, so "yesterday's high" and "turned back here
+     nine times" show up as the same line rather than two. */
+  rows.sort((a,b)=>a.px-b.px);
+  const merged=[];
+  for(const r of rows){
+    const last=merged[merged.length-1];
+    if(last&&Math.abs(r.px-last.px)/last.px<=0.0012){
+      if(r.strength>last.strength){ last.px=r.px; last.why=r.why+" · "+last.why; last.strength=r.strength+1; }
+      else { last.why+=" · "+r.why; last.strength+=1; }
+      last.today=last.today||r.today;
+    } else merged.push({...r});
+  }
+  /* Strength alone put a level touched twenty times four per cent away above
+     today's own average price less than one per cent away. Nobody trades
+     against a wall that far off, so relevance is strength discounted by
+     distance, measured in units of what this market covers in a normal day —
+     the same yardstick the day-shape reading uses, so "far" means the same
+     thing in a calm week and a violent one. */
+  const typical=market.typical[I.k]||null;
+  for(const r of merged){
+    const days=Math.abs(r.px/spot-1)*100/(typical||1);
+    r.relevance=r.strength/(1+days*days*0.6);
+  }
+  const pick=dir=>merged.filter(x=>dir>0?x.px>spot*1.0003:x.px<spot*0.9997)
+    .sort((a,b)=>b.relevance-a.relevance).slice(0,4)
+    .sort((a,b)=>dir>0?a.px-b.px:b.px-a.px);
+  return {spot,typical,res:pick(1),sup:pick(-1),haveSwing:!!sr};
+}
+function levelsPanel(I){
+  const fc=floorsAndCeilings(I); if(!fc) return "";
+  const dist=v=>{
+    const pts=Math.abs(v-fc.spot), pct=Math.abs(v/fc.spot-1)*100;
+    const days=fc.typical?pct/fc.typical:null;
+    return fmt(pts,I.d>2?I.d:0)+" away · "+fmt(pct,2)+"%"+
+      (days?" · "+(days<0.15?"a nudge away":fmt(days,1)+" normal day"+(days<0.95||days>=1.05?"s":"")):"");
+  };
+  const list=(arr,dir)=>{
+    if(!arr.length) return '<div class="empty" style="margin:4px 0">Nothing '+(dir>0?"above":"below")+
+      ' it on the record — '+esc(I.lab)+' is at the '+(dir>0?"top":"bottom")+' of its sixty-day range, '+
+      'so there is no price here that has turned it back before. That is worth knowing rather than '+
+      'a gap in the data.</div>';
+    return arr.map(x=>'<div class="lvrow'+(x.today?" today":"")+'">'+
+      '<b class="mono">'+fmt(x.px,I.d)+'</b>'+
+      '<span class="d">'+dist(x.px)+'</span>'+
+      '<span class="w">'+esc(x.why)+'</span></div>').join("");
+  };
+  return '<hr class="sep"><div class="lab">Where it is likely to be stopped</div>'+
+    '<div class="note" style="margin-top:3px;margin-bottom:6px">Prices below come from two places: the levels '+
+    'today has set for itself, and prices this market has actually been turned back at over the last sixty days. '+
+    'Nothing is projected — if there is nothing above or below, it says so.</div>'+
+    '<div class="lab" style="color:var(--short)">Ceilings above</div>'+list(fc.res,1)+
+    '<div class="lvnow"><b class="mono">'+fmt(fc.spot,I.d)+'</b><span>trading here now</span></div>'+
+    '<div class="lab" style="color:var(--long)">Floors below</div>'+list(fc.sup,-1)+
+    (fc.haveSwing?"":'<div class="note" style="margin-top:6px">Only today’s own levels are shown — '+
+      'the sixty-day history for this market did not load.</div>');
+}
+
+
+/* The two lines worth having on the Verdict screen: the nearest thing above
+   and the nearest thing below. The full reasoning lives in Prices. */
+function nearestLevels(I){
+  const fc=floorsAndCeilings(I); if(!fc) return "";
+  /* res is sorted upward from spot and sup downward, so index 0 is the
+     nearest in both. */
+  const up=fc.res[0]||null, dn=fc.sup[0]||null;
+  if(!up&&!dn) return "";
+  const one=(x,dir)=>{
+    if(!x) return '<div class="lvrow"><b class="mono">—</b><span class="d">&nbsp;</span>'+
+      '<span class="w">nothing '+(dir>0?"above":"below")+' it in sixty days</span></div>';
+    return '<div class="lvrow'+(x.today?" today":"")+'"><b class="mono">'+fmt(x.px,I.d)+'</b>'+
+      '<span class="d">'+fmt(Math.abs(x.px-fc.spot),I.d>2?I.d:0)+' away</span>'+
+      '<span class="w">'+esc(x.why.split(" · ")[0])+'</span></div>';
+  };
+  return '<div><div class="lab" style="margin-bottom:4px">The nearest floor and ceiling</div>'+
+    one(up,1)+one(dn,-1)+
+    '<div class="note" style="margin-top:4px">Where it is likely to be stopped if it keeps going. '+
+    'The full list, and why each one counts, is in Prices.</div></div>';
+}
+
 /* ------------------------------------------------------------ VERDICT */
 
 /* The day-shape panel. Everything it says is in plain words and everything it
@@ -1874,6 +2014,7 @@ R.signal=function(b){
      '(everything points up). The percentage next to it is how much the tool trusts its own reading right now.</div></div>';
 
   h+=shapePanel(s);
+  h+=nearestLevels(s.instr);
 
   if(s.gates.length) for(const g of s.gates)
     h+='<div class="gate"><b>&#9888;</b><div><b>'+esc(g.t)+'</b> &#8212; '+esc(g.d)+'</div></div>';
@@ -2105,6 +2246,8 @@ R.tape=function(b){
       '\u201crest of today\u201d figure shrinks as the session runs out, so it is worth reading on its own '+
       'rather than against a whole day\u2019s move.</div>';
   }
+  h+=levelsPanel(I);
+
   h+='<hr class="sep"><div class="lab">Prices worth watching today</div>'+
      '<div class="note" style="margin-top:3px;margin-bottom:2px">Prices often stall or turn around at yesterday\'s '+
      'high and low, at the overnight range, and at the day\'s average price. The orange line is where it is trading now.</div>'+
@@ -2367,6 +2510,22 @@ function buildPrompt(){
            "to buy or sell.");
     push("- Sample: "+sh.sample+". Frequencies, not a forecast.");
     push("");
+  }
+
+  {
+    const fc=floorsAndCeilings(I);
+    if(fc){
+      push("## Where it is likely to be stopped",
+           "Built from the levels today has set and from prices this market has actually been turned "+
+           "back at over the last sixty days. Nothing is projected.");
+      push("Ceilings above:");
+      if(!fc.res.length) push("- none \u2014 it is at the top of its sixty-day range");
+      for(const x of fc.res) push("- "+fmt(x.px,I.d)+"  ("+fmt(Math.abs(x.px-fc.spot),0)+" away) \u2014 "+x.why);
+      push("Floors below:");
+      if(!fc.sup.length) push("- none \u2014 it is at the bottom of its sixty-day range");
+      for(const x of fc.sup) push("- "+fmt(x.px,I.d)+"  ("+fmt(Math.abs(x.px-fc.spot),0)+" away) \u2014 "+x.why);
+      push("");
+    }
   }
 
   push("## Prices worth watching, and how far today's "+fmt(nq,2)+" is from each");
@@ -2793,6 +2952,16 @@ function loadSnapshot(snap){
      server-side because answering it means reading a history file the page has
      no business downloading. Absent until there is enough of one. */
   if(snap.regime&&typeof snap.regime==="object") market.regime=snap.regime;
+  if(snap.sr&&typeof snap.sr==="object"){
+    /* Floors and ceilings, worked out server-side from sixty days of hourly
+       bars. Absent for a market whose bars did not come back, and the panel
+       then shows only the session levels rather than inventing any. */
+    market.sr={};
+    for(const k in snap.sr){
+      const v=snap.sr[k];
+      if(v&&Array.isArray(v.res)&&Array.isArray(v.sup)) market.sr[k]=v;
+    }
+  }
   if(snap.typical&&typeof snap.typical==="object"){
     /* What a day normally moves, per market. A market the feed could not work
        one out for is left absent, exactly as a missing VWAP is: the day-shape

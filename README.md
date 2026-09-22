@@ -27,7 +27,7 @@ it picks the right one at runtime.
 | **Verdict** | Before the bell, whether today is shaped like an outsized day — the overnight gap as a multiple of what this market normally covers, with what that has been worth over 454 past sessions, and a plain statement that it is a warning about range and not a reason to buy. Then one of five answers — sit it out, no clear signal, watch, leaning up/down, strongly up/down — with a sentence saying why in plain words. Underneath: the score from −100 to +100, all six inputs that produced it with their weights and reasoning, and, if you did trade it, how much to buy and where to get out, worked out from your own risk settings. |
 | **News** | Every headline scored from −100 to +100 for what it means for *this index*, not for whether it is good news in general. Tap any story to see the reasoning: which way it reads, whether it is about the economy or about company performance, how much the source is trusted and how much the story has aged. Paste your own headline to score it. |
 | **Diary** | Three days of scheduled events, with a plain description of what each one measures and a countdown. The big ones are exactly where the tool tells you to stand aside. |
-| **Prices** | The Nasdaq-100 and the eight things that move with it (or against it), each named rather than tickered: the wider market, the fear gauge, the US borrowing rate, the dollar, gold, oil, bitcoin. Plus the prices worth watching today — yesterday's high and low, the overnight range, the first-hour range, the day's average price — and how far away each one is. |
+| **Prices** | The Nasdaq-100 and the eight things that move with it (or against it), each named rather than tickered: the wider market, the fear gauge, the US borrowing rate, the dollar, gold, oil, bitcoin. Then **where it is likely to be stopped** — the floors and ceilings above and below, each with the reason it counts — and the prices worth watching today: yesterday's high and low, the overnight range, the first-hour range, the day's average price. |
 | **Patterns** | Seven situations that come up again and again, each with its conditions ticked off live. A pattern is *all set* only when every line is ticked, and even then it is a prompt to look, not an instruction to trade. |
 | **Journal** | Note down what you did and what happened. The stats compare the score on the trades that worked against the ones that did not — that is the number that tells you whether to be fussier or less fussy. |
 | **Ask Claude** | There is no AI in the page. This gathers everything the dashboard knows — the score and why, prices, news, what is scheduled, your own record — into one message you paste into Claude yourself. It asks for an answer in plain English too. Pick a question, choose what to include, copy. No key, no cost, any model you like. |
@@ -102,6 +102,44 @@ A handful of conditions **override the direction entirely** and simply say stay
 out: a closed or halted market, the minutes either side of a big announcement,
 the quiet compression before one, a directionless lunchtime, and the six inputs
 disagreeing. The model is allowed to say *no trade*, and most of the day it does.
+
+### Where it is likely to be stopped
+
+The session levels — yesterday's range, the overnight range, the first hour,
+the day's average price — answer the next hour and nothing beyond it. On a day
+when the index runs three per cent and leaves all of them far below, there is
+nothing on screen between the price and thin air.
+
+So the feed also finds the other kind: prices this market has **actually been
+turned back at**, from sixty days of hourly bars, plus the round numbers
+traders watch whether or not anything has ever stopped there. Both kinds are
+ranked together and shown nearest-first, each with the reason it counts:
+
+```
+CEILINGS ABOVE
+  30,862.75   12 away · 0.04% · a nudge away    the highest it has been in sixty days
+  31,000.00  149 away · 0.48% · 0.7 normal days a round number …
+  30,851.00  trading here now
+FLOORS BELOW
+  30,605.75  245 away · 0.79% · 1.2 normal days today's average price
+  29,645.64 1205 away · 3.91% · 6.0 normal days turned back here 18 times, last 3
+                                                days ago, and it has been both a
+                                                floor and a ceiling
+```
+
+Distance is given in **normal days** as well as points and per cent — the same
+yardstick the day-shape reading uses — because "1,200 points away" means
+nothing until you know this market covers 200 in a typical session.
+
+Three rules keep it honest. A price touched once is not a level. Nothing is
+projected: when a market is at its highest in sixty days the panel says *there
+is nothing above it on the record* rather than drawing a line out of nowhere.
+And a level is ranked by strength discounted by distance, so a wall four per
+cent away does not outrank today's own average price.
+
+It is worked out once a session rather than on every pull — sixty days of
+hourly bars per market is a real download, and levels built from two months of
+trading do not move between ten-minute refreshes.
 
 ### The size of the day, which is a different question
 
@@ -415,6 +453,7 @@ feed/instruments.mjs   the sixteen markets, and what drives each of them
 feed/score.mjs         the headline scorer, shared with the page
 feed/dayshape.mjs      the pre-open size reading, also shared with the page
 feed/dayshape-study.mjs  local CLI: re-derive that reading's track record
+feed/levels.mjs        floors and ceilings, from sixty days of hourly bars
 feed/history.mjs       the scorer's track record and the returns derived from it
 feed/fetch-news.mjs    local CLI wrapper -> data/feed.json, data/history.json
 feed/score-report.mjs  local CLI: what the scorer has been worth

@@ -17,6 +17,7 @@ cp "$ROOT/aws/lambda/feed/index.mjs" \
    "$ROOT/feed/instruments.mjs" \
    "$ROOT/feed/score.mjs" \
    "$ROOT/feed/dayshape.mjs" \
+   "$ROOT/feed/levels.mjs" \
    "$ROOT/feed/history.mjs" \
    "$DEST/"
 

@@ -14,15 +14,16 @@ import { snapshot } from "./core.mjs";
 import { scoreAll } from "./score.mjs";
 import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
+import { levelsAll } from "./levels.mjs";
 
 const OUT = path.join(process.cwd(), "data", "feed.json");
 const HIST = path.join(process.cwd(), "data", "history.json");
 console.error("NQ Trading OS — fetching free news and prices");
-const snap = await snapshot();
-
-/* The record is read before the snapshot is written, because the regime check
-   travels inside feed.json: the page cannot answer "is my Settings switch the
-   right way round" by downloading a history file that is already megabytes.
+/* The record is read BEFORE the snapshot, because two things need it first:
+   the regime check, which travels inside feed.json because the page cannot
+   answer "is my Settings switch the right way round" by downloading a history
+   file that is already megabytes; and today's floors and ceilings, which are
+   worked out once a session rather than on every pull.
    Instrumentation must never cost the feed, so every failure below is reported
    and then stepped over. */
 let prev = null, histErr = null;
@@ -33,6 +34,17 @@ try {
      is a reason to stop, not to start a new record over the old one. */
   if (e.code === "ENOENT") prev = EMPTY; else histErr = e;
 }
+
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
+  year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+let sr = prev && prev.sr && prev.sr.d === today ? prev.sr.lv : null;
+if (sr) console.error("  floors and ceilings: reusing today's");
+else {
+  try { sr = await levelsAll(); }
+  catch (e) { console.error("  levels skipped — " + e.message); sr = null; }
+}
+
+const snap = await snapshot(sr ? { sr } : undefined);
 if (prev) {
   try { snap.regime = regimeCheck(prev); }
   catch (e) { console.error("regime check skipped — " + e.message); }
