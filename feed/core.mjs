@@ -3,8 +3,9 @@
  * by the AWS Lambda (aws/lambda/feed, writes to S3). No dependencies — Node's
  * built-in fetch only, so the Lambda zip is three files and nothing else.
  */
-import { RSS, QUERIES, googleNews, chartUrl } from "./sources.mjs";
+import { RSS, QUERIES, googleNews, chartUrl, dailyUrl } from "./sources.mjs";
 import { INSTRUMENTS, SERIES, allSymbols, byKey } from "./instruments.mjs";
+import { typicalMove } from "./dayshape.mjs";
 
 const UA = "Mozilla/5.0 (compatible; nq-trading-os/1.0)";
 const MAX_AGE_H = 12;
@@ -29,6 +30,30 @@ const strip = s => s
   .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, m => ENT[m] || " ")
   .replace(/\s+/g, " ").trim();
 
+/**
+ * Aggregators append the publisher to the title: " - Reuters", " - reuters.com",
+ * " By Reuters", " | CNBC". The original rule wanted a capitalised name with no
+ * dot and only ran on the Google News feeds, so "- reuters.com" and
+ * "By Reuters" survived — and because the dedupe key is built from the title,
+ * one syndicated story entered the wire up to four times and voted four times
+ * in a weighted average, while an exclusive voted once.
+ *
+ * Stripping this is a judgement call in both directions, so it is deliberately
+ * conservative: a domain always goes, a short capitalised name goes, and what
+ * is left has to still look like a headline. "CATL develops US-specific
+ * battery despite trade restrictions – report" keeps its dash.
+ */
+const SUFFIX = /\s+(?:[-\u2013\u2014|]|[Bb]y)\s+([A-Za-z][A-Za-z0-9 .&\u2019'-]{1,32})\s*$/;
+export function publisherOf(txt) {
+  const m = SUFFIX.exec(txt);
+  if (!m) return null;
+  const pub = m[1].trim(), head = txt.slice(0, m.index).trim();
+  if (head.length < 25) return null;
+  if (/\.[a-z]{2,6}$/.test(pub)) return { head, pub };
+  if (pub.split(/\s+/).length <= 4 && /^[A-Z]/.test(pub)) return { head, pub };
+  return null;
+}
+
 export function parseFeed(xml, src) {
   const out = [];
   for (const it of xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/g) || []) {
@@ -36,9 +61,13 @@ export function parseFeed(xml, src) {
     const date = (it.match(/<(pubDate|published|updated|dc:date)[^>]*>([\s\S]*?)<\/\1>/) || [])[2];
     if (!title) continue;
     let txt = strip(title), source = src;
-    /* Google News appends " - Publisher"; keep the publisher as the source */
-    const m = txt.match(/^(.*?)\s+-\s+([A-Z][\w .&'-]{2,28})$/);
-    if (m && src === "Other") { txt = m[1]; source = m[2]; }
+    const p = publisherOf(txt);
+    if (p) {
+      txt = p.head;
+      /* Only the aggregator feeds carry someone else's byline worth keeping;
+         on a publisher's own feed the source is already right. */
+      if (src === "Other" && /^[A-Z]/.test(p.pub) && !/\.[a-z]{2,6}$/.test(p.pub)) source = p.pub;
+    }
     if (!txt || txt.length < 12) continue;
     const ts = date ? Date.parse(strip(date)) : Date.now();
     out.push({ txt, src: source, ts: Number.isFinite(ts) ? ts : Date.now() });
@@ -64,8 +93,37 @@ export async function headlines() {
     }
   });
   rows.sort((a, b) => b.ts - a.ts);
-  log("  " + ok + "/" + jobs.length + " feeds answered, " + rows.length + " fresh headlines");
-  return rows.slice(0, 120);
+
+  /* One source is not allowed to be the wire.
+   *
+   * Measured over 1,118 recorded headlines: Yahoo Finance and Nasdaq were 67%
+   * of everything the feed carried, and 16% and 8% of their output could be
+   * read at all — a flood of ex-dividend reminders, insider sales of 1,400
+   * shares and personal-finance filler. Because the wire is capped at 120 and
+   * sorted by recency, that volume crowded out the sources that answer.
+   *
+   * Capping each source and keeping its most recent, on the same 120-headline
+   * wire:
+   *
+   *     cap    relevant to NQ   readable   distinct sources
+   *     none        40 (33%)       55%           17
+   *       25        50 (42%)       54%           22
+   *       15        60 (50%)       55%           28
+   *       12        68 (57%)       56%           33
+   *
+   * The readable rate barely moves; what changes is how much of the wire is
+   * about this market at all. 15 rather than 12 leaves room for a source that
+   * is genuinely carrying a story on a busy day. */
+  const PER_SOURCE = 15;
+  const perSource = new Map(), capped = [];
+  for (const r of rows) {
+    const n = (perSource.get(r.src) || 0) + 1;
+    perSource.set(r.src, n);
+    if (n <= PER_SOURCE) capped.push(r);
+  }
+  log("  " + ok + "/" + jobs.length + " feeds answered, " + rows.length + " fresh headlines from " +
+      perSource.size + " sources, " + capped.length + " after the per-source cap");
+  return capped.slice(0, 120);
 }
 
 /* --- quotes, and the session levels the structure factor needs --- */
@@ -84,6 +142,13 @@ const etOf = t => {
   const p = ETP.formatToParts(new Date(t * 1000)).reduce((a, x) => (a[x.type] = x.value, a), {});
   return { min: (+p.hour % 24) * 60 + +p.minute, day: +p.day };
 };
+
+/* levelsFrom() only ever compares two adjacent days, so day-of-month is enough
+   there. Daily bars span three months, where two bars can share a day number,
+   so the "is this today's bar" test needs the whole date. */
+const ETD = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
+  year: "numeric", month: "2-digit", day: "2-digit" });
+const etDate = t => ETD.format(new Date(t * 1000));
 
 export function levelsFrom(c) {
   if (!c || !c.ts.length) return null;
@@ -209,6 +274,57 @@ export async function marketData() {
   return { quotes, levels };
 }
 
+/**
+ * What a day normally moves, per instrument. One extra call each (~5s for the
+ * sixteen), which the 90-second function has room for.
+ *
+ * Today's bar is dropped before the average is taken: it is still being
+ * written, and on an outsized day it would inflate "typical" by exactly the
+ * amount that is supposed to make the reading fire.
+ *
+ * A symbol that does not answer is left out entirely. The page then shows no
+ * day-shape reading for that market rather than one computed from a guess.
+ */
+/**
+ * The completed daily closes out of one chart payload, newest last.
+ *
+ * Split out from typicals() so that the one rule that matters here can be
+ * tested without a network call: today's bar is still being written, and
+ * including it would fold the very session being judged into the average it is
+ * judged against — shrinking the reading on exactly the days it should fire.
+ */
+export function dailyCloses(result, todayET) {
+  const ts = result?.timestamp || [], cl = result?.indicators?.quote?.[0]?.close || [];
+  const out = [];
+  for (let i = 0; i < ts.length; i++) {
+    if (!Number.isFinite(cl[i]) || etDate(ts[i]) === todayET) continue;
+    out.push(cl[i]);
+  }
+  return out;
+}
+
+export async function typicals() {
+  const today = etDate(Date.now() / 1000);
+  const bySymbol = new Map();
+  for (const i of INSTRUMENTS) {
+    if (!bySymbol.has(i.sym)) bySymbol.set(i.sym, []);
+    bySymbol.get(i.sym).push(i.key);
+  }
+  const out = {};
+  for (const [sym, keys] of bySymbol) {
+    try {
+      const j = JSON.parse(await get(dailyUrl(sym)));
+      const closes = dailyCloses(j?.chart?.result?.[0], today);
+      const t = typicalMove(closes);
+      if (t != null) for (const k of keys) out[k] = t;
+      else log("  ! daily " + sym + " \u2014 only " + closes.length + " sessions, not enough");
+    } catch (e) { log("  ! daily " + sym + " \u2014 " + e.message); }
+    await new Promise(r => setTimeout(r, 220));
+  }
+  log("  " + Object.keys(out).length + "/" + INSTRUMENTS.length + " typical daily moves");
+  return out;
+}
+
 export async function options() {
   const out = {};
   for (const sym of OPTION_UNDERLYINGS) {
@@ -223,6 +339,11 @@ export async function options() {
 /** One snapshot, in the shape NQOS.loadSnapshot() eats. */
 export async function snapshot(extra) {
   const [news, mkt, opts] = await Promise.all([headlines(), marketData(), options()]);
+  /* Deliberately not in that Promise.all. marketData() spaces its calls 220ms
+     apart because the Yahoo chart endpoint rate-limits, and typicals() hits the
+     same host - running them together would halve the gap it is being polite
+     with. Five seconds of wall clock against a 90-second timeout. */
+  const typ = await typicals();
   return {
     stamp: new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " ET",
     ts: Date.now(),
@@ -232,6 +353,10 @@ export async function snapshot(extra) {
     levels: mkt.levels.nq || undefined,
     instrumentLevels: mkt.levels,
     options: opts,
+    /* What a day normally moves in each market, so the page can say whether
+       the overnight gap is ordinary or outsized. Absent for any market whose
+       daily bars did not come back - never estimated. */
+    typical: typ,
     headlines: news,
     ...(extra || {})
   };

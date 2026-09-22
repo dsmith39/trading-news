@@ -9,6 +9,17 @@
  * they are the reason one scoring engine can serve several markets.
  *
  * Sign convention: +1 means "this series going up is good for this instrument".
+ *
+ * That convention does more work than it looks. It is also how one headline can
+ * be read for sixteen markets: "Treasury yields ease" carries one magnitude
+ * from the lexicon, and each instrument's own sign on `tnx` decides whether
+ * that lands as good news or bad. A market that declares no driver for a price
+ * has no opinion about it, and the headline scores zero there rather than
+ * inheriting the Nasdaq's view - see marketScore() in feed/score.mjs.
+ *
+ * `equities: true` marks an index that holds companies, so the equity half of
+ * the lexicon (beats, guidance, downgrades) means something for it. Currencies
+ * and commodities set it false by omission and read only the macro half.
  */
 
 /** Series fetched for context whether or not they are traded directly. */
@@ -24,36 +35,38 @@ export const INSTRUMENTS = [
   /* ---- US index futures ---------------------------------------------- */
   { key:"nq", name:"Nasdaq 100", short:"NQ", sym:"NQ=F", kind:"future", ccy:"USD",
     pt:20, tick:0.25, d:2, micro:{name:"MNQ", pt:2}, options:"QQQ",
-    giants:true,
-    drivers:{ tnx:-1, dxy:-0.6, vx:-1 },
+    giants:true, equities:true,
+    drivers:{ tnx:-1, dxy:-0.6, vx:-1, cl:-0.4 },
     topics:["nasdaq","tech","fed","inflation","megacap"],
     note:"Long-duration tech. Rates and the dollar press on the multiple." },
 
   { key:"es", name:"S&P 500", short:"ES", sym:"ES=F", kind:"future", ccy:"USD",
     pt:50, tick:0.25, d:2, micro:{name:"MES", pt:5}, options:"SPY",
-    giants:true,
-    drivers:{ tnx:-0.7, dxy:-0.5, vx:-1 },
+    giants:true, equities:true,
+    drivers:{ tnx:-0.7, dxy:-0.5, vx:-1, cl:-0.3 },
     topics:["s&p","fed","inflation","earnings"],
     note:"Broader and less rate-sensitive than the Nasdaq." },
 
   { key:"rty", name:"Russell 2000", short:"RTY", sym:"RTY=F", kind:"future", ccy:"USD",
     pt:50, tick:0.1, d:1, micro:{name:"M2K", pt:5}, options:"IWM",
-    giants:true,
-    drivers:{ tnx:-1.2, dxy:-0.3, vx:-1 },
+    giants:true, equities:true,
+    drivers:{ tnx:-1.2, dxy:-0.3, vx:-1, cl:-0.4 },
     topics:["small cap","credit","fed"],
     note:"Small caps carry floating-rate debt, so they feel yields hardest." },
 
   { key:"ym", name:"Dow 30", short:"YM", sym:"YM=F", kind:"future", ccy:"USD",
     pt:5, tick:1, d:0, micro:{name:"MYM", pt:0.5}, options:"DIA",
-    giants:true,
-    drivers:{ tnx:-0.5, dxy:-0.7, vx:-0.9 },
+    giants:true, equities:true,
+    drivers:{ tnx:-0.5, dxy:-0.7, vx:-0.9, cl:-0.3 },
     topics:["dow","industrials","tariff"],
     note:"Industrial and multinational. A strong dollar hurts overseas earnings." },
 
   /* ---- international --------------------------------------------------- */
   { key:"nkd", name:"Nikkei 225", short:"NKD", sym:"NIY=F", kind:"future", ccy:"JPY",
-    pt:5, tick:5, d:0, options:null,
-    drivers:{ jpy:+1, vx:-0.8, tnx:-0.2 },
+    pt:5, tick:5, d:0, options:null, equities:true,
+    /* Japan imports essentially all of its energy, so crude bites harder there
+       than it does on a US index. */
+    drivers:{ jpy:+1, vx:-0.8, tnx:-0.2, cl:-0.6 },
     topics:["japan","boj","yen","carry trade"],
     note:"A weaker yen lifts Japanese exporters. A hawkish BOJ strengthens the "+
          "yen, unwinds the carry trade, and that selling reaches US tech too." },

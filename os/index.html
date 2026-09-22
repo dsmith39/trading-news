@@ -229,6 +229,34 @@ tr:last-child td{border-bottom:0}
   border:1px solid var(--warn);background:rgba(255,201,77,.09);font-size:11.5px}
 .gate b{color:var(--warn)}
 .gate.ok{border-color:var(--line-soft);background:var(--surface-2)}
+/* The day-shape panel. Its own look rather than a gate's, because it is not a
+   gate: it never stops you trading, it tells you how big the day might be. */
+.shape{border:1px solid var(--line);border-left:3px solid var(--ink-3);border-radius:var(--r);
+  padding:10px 12px;background:var(--surface-2)}
+.shape.big{border-left-color:var(--warn)}
+.shape h3{margin:0 0 3px;font-size:14px;font-weight:700;letter-spacing:-.01em}
+.shape .mults{font-size:22px;font-weight:800;font-stretch:112%;line-height:1.1;margin:2px 0 4px}
+.shape p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--ink-2)}
+.shape p.blunt{color:var(--ink);border-top:1px solid var(--line-soft);padding-top:6px;margin-top:7px}
+.shape .odds{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:11.5px}
+.shape .odds div{min-width:74px}
+.shape .odds b{display:block;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.shape .odds i{font-style:normal;color:var(--ink-3)}
+/* Floors and ceilings. One row per level: the price, how far off it is, and
+   why it is a level at all. */
+.lvrow{display:grid;grid-template-columns:auto auto 1fr;gap:8px;align-items:baseline;
+  padding:5px 8px;border-radius:var(--r);border:1px solid var(--line-soft);margin-bottom:3px;
+  background:var(--surface-2);font-size:12px}
+.lvrow.today{border-color:var(--line);border-left:2px solid var(--ink-3)}
+.lvrow b{font-size:13px;font-weight:700}
+.lvrow .d{color:var(--ink-3);font-size:11px;white-space:nowrap}
+.lvrow .w{color:var(--ink-2);font-size:11.5px;line-height:1.4}
+.lvnow{display:flex;gap:8px;align-items:baseline;margin:7px 0;padding:5px 8px;
+  border-radius:var(--r);border:1px solid var(--warn);font-size:12px}
+.lvnow b{font-size:14px;font-weight:800;color:var(--warn)}
+.lvnow span{color:var(--ink-2);font-size:11.5px}
+[data-mode="phone"] .lvrow{grid-template-columns:auto 1fr;font-size:13px}
+[data-mode="phone"] .lvrow .w{grid-column:1/-1}
 .gate.ok b{color:var(--long)}
 
 /* ============================ WIRE ============================ */
@@ -739,7 +767,27 @@ const LEX_EQ=[
   [/export (ban|curb|restriction)|blacklist|entity list/i,-50],[/outage|breach|hack(ed)?|ransomware/i,-34],
   [/chip (curb|ban|restriction)/i,-52],[/guidance (below|light|soft)/i,-50],
   [/tariff/i,-36],[/escalat(es|ion)|strikes?|invasion|conflict widens/i,-40],
-  [/bankrupt|default|insolven/i,-60],[/capitulat|liquidation|margin call/i,-45]
+  [/bankrupt|default|insolven/i,-60],[/capitulat|liquidation|margin call/i,-45],
+  /* The everyday price verbs. The lexicon learned the dramatic ones first -
+     surge, soar, plunge, crater - and skipped rise, gain, fall, slip, which are
+     far commoner in a headline. Three things keep them from misfiring:
+       - they score half what the dramatic ones do, because they are weaker
+         evidence and a false positive should cost little;
+       - they only fire when a MARKET is named first, which is what separates
+         "Nasdaq futures rise" from "AI gains' distribution will shape
+         inflation" and from "3 Reasons to Buy Nvidia in the Fall";
+       - "gains" is split out because it also means "acquires". A price gain is
+         followed by a number or the end of the clause; "gains significance"
+         and "Gains Nasdaq-100 Weight" are followed by their object, which a
+         price move never is. Applying that trailing guard to every verb was
+         tried first and was worse: it also threw away "Stock Skyrocketed
+         Today" and "Futures Rise as yields sit at 5%".
+       - bare "higher" and "lower" are not in the list at all. They are
+         adjectives far more often than verbs, and "Stocks To Watch As Higher
+         Treasury Yields" is about yields, not about stocks going up. */
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\b(rises?|rose|advances?|advanced|climbs?|climbed|rallies|rallied|rebounds?|rebounded|bounces?|bounced|skyrockets?|skyrocketed|zoomed)\b/i,24],
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\b(falls?|fell|slips?|slipped|declines?|declined|drops?|dropped|retreats?|retreated|sinks?|sank|sags?|sagged|sell-?off)\b/i,-24],
+  [/\b(stocks?|shares?|equit(y|ies)|markets?|futures|nasdaq|ndx|s&p|spx|dow|russell|wall st(reet)?|indexes|indices)\b[^.!?]{0,30}?\bgain(s|ed)?\b(?=[ \t]*(?:[\d$£€]|$|[,;:]))/i,24]
 ];
 const LEX_MACRO=[
   [/inflation (cool|ease|slow|fall|decelerat)/i,58],[/(cooler|softer|below) (than )?(expected|forecast|consensus)/i,52],
@@ -747,9 +795,13 @@ const LEX_MACRO=[
   [/disinflation|price pressures ease/i,50],[/soft landing/i,40],[/liquidity injection|stimulus/i,44],
   [/inflation (hot|accelerat|rise|jump|firm)/i,-58],[/(hotter|firmer|above) (than )?(expected|forecast|consensus)/i,-52],
   [/rate hike|hikes? rates?|hawkish|higher for longer/i,-64],[/yields? (surge|spike|jump|climb)/i,-46],
+  [/yields? (ease|easing|fall|fell|drop|slip|retreat|tumble|decline)/i,46],
+  [/borrowing costs? (ease|easing|fall|drop|tumble|decline)/i,40],
   [/dollar (surge|spike|strength)/i,-32],[/recession|contraction|hard landing/i,-44],
   [/credit (stress|event|spread widen)/i,-50],[/debt ceiling|shutdown|downgrade of us/i,-34],
   [/auction (tails?|weak|poor)/i,-30],[/jobs? (report )?(blowout|strong|beats)/i,-26],
+  [/(oil|crude|brent|wti)( prices?)? (surge|spike|jump|climb|soar|rally|rise)/i,-30],
+  [/(oil|crude|brent|wti)( prices?)? (fall|drop|tumble|slide|plunge|slump|retreat|dip|ease|pull)/i,30],
   [/unemployment (rises|jumps)/i,22],[/claims (surge|jump|rise)/i,20]
 ];
 const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i,.14],
@@ -757,21 +809,102 @@ const MEGACAP=[["NVDA",/\bnvidia\b|\bnvda\b/i,.26],["AAPL",/\bapple\b|\baapl\b/i
   ["AVGO",/\bbroadcom\b|\bavgo\b/i,.12],["META",/\bmeta\b|\bfacebook\b/i,.10],
   ["GOOGL",/\balphabet\b|\bgoogle\b/i,.11],["TSLA",/\btesla\b|\btsla\b/i,.09],
   ["AMD",/\bamd\b/i,.05],["NFLX",/\bnetflix\b/i,.04]];
+/* Words for a price falling mean opposite things depending on whose price it
+   is, and the equity lexicon had no way of knowing. On 21 September 2026 the
+   Nasdaq gained 2.96% on falling yields and falling crude, and three of the
+   headlines that explained it were scored NEGATIVE - "Treasury yields ease as
+   global borrowing costs tumble" came out at -30 on the word "tumble", with
+   nothing in the sentence about a share price at all.
+   So the equity channel is silenced on a headline that names a macro price and
+   names nothing equity at all. It drops to no reading rather than to the right
+   reading, which is the honest outcome: 0 here means "no phrase matched, judge
+   it yourself", and that is far better than confidently inverted. */
+const EQ_SUBJECT=/\b(stocks?|shares?|equit(y|ies)|nasdaq|ndx|s&p|dow|russell|index|indexes|indices|futures|etf|earnings|guidance|revenue|profits?|compan(y|ies)|shareholders?)\b/i;
+const MACRO_SUBJECT=/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|oil|crude|brent|wti|gasoline|dollar|gold|bullion)\b/i;
+
+/* Which tracked price a macro headline is actually ABOUT, keyed to the series
+   names the instrument registry uses. This is what lets one headline be read
+   sixteen different ways: the lexicon supplies a magnitude, and each market's
+   own sign on that series supplies the direction. */
+const SUBJECTS=[
+  ["tnx",/\b(yields?|treasur(y|ies)|bonds?|borrowing costs?|rates? market)\b/i],
+  ["cl", /\b(oil|crude|brent|wti|gasoline|opec)\b/i],
+  ["gc", /\b(gold|bullion)\b/i],
+  ["dxy",/\b(dollar|greenback|dxy)\b/i],
+  ["vx", /\b(volatility|vix|fear gauge)\b/i]
+];
+/* What the macro lexicon's signs MEAN - they were all written from the
+   Nasdaq's point of view, which is the market this tool was built for. Read it
+   with the same convention as `drivers` in instruments.mjs: -1 is "this price
+   going up is bad news here". marketScore() converts from this baseline to
+   whichever market is being asked about. */
+const LEX_VIEW={tnx:-1,cl:-1,gc:0,dxy:-1,vx:-1};
+
+function subjectOf(s){
+  for(const [k,re] of SUBJECTS) if(re.test(s)) return k;
+  return null;
+}
+
+/**
+ * One headline, read for one market.
+ *
+ * `driverSign` is how that market feels about the price the headline is about
+ * (+1 = this price going up is good here), or null when the market has never
+ * said. `holdsCompanies` is whether the equity half of the lexicon - beats,
+ * guidance, downgrades - means anything for it at all.
+ *
+ * A market with no declared view scores zero rather than inheriting the
+ * Nasdaq's, because "oil fell" is good news for an index and bad news for
+ * crude, and silently handing one market another's opinion is how the record
+ * fills up with confidently inverted readings.
+ */
+function marketScore(r,driverSign,holdsCompanies){
+  let mac=r.mac||0;
+  if(r.subject){
+    const view=LEX_VIEW[r.subject];
+    if(driverSign==null||!view) mac=0;
+    else if(driverSign*view<0) mac=-mac;
+  }
+  return Math.round(clamp((holdsCompanies?(r.eq||0):0)+mac,-100,100));
+}
+
 const HIGH_IMPACT=/fomc|fed |powell|cpi|pce|payroll|nfp|rate decision|nvidia earnings|jobs report|inflation report/i;
 const MED_IMPACT=/ppi|retail sales|ism|claims|guidance|earnings|yield|tariff|opec|treasury|downgrade|upgrade/i;
 
+/* A headline is usually two or three clauses, and they can point opposite
+   ways. "Equity Markets Fall Intraday; Treasury Yields Jump" is bearish for
+   shares twice over - but running the equity word list across the whole string
+   let "jump" score the SHARES side as a rally, and the two halves cancelled to
+   nearly nothing.
+   So the equity list reads only the clauses that are not about a macro price,
+   and the macro list only the ones that are. Splitting on commas and
+   semicolons alone is deliberate: "as", "after" and "amid" also join clauses,
+   and also appear in the middle of perfectly ordinary ones. */
+function clauses(s){
+  const parts=String(s).split(/\s*[;,]\s*/).filter(x=>x.length>3);
+  return parts.length>1?parts:[String(s)];
+}
+
 function scoreHeadline(text,regime){
   const s=String(text||""); let eq=0,mac=0,hits=[];
-  for(const [re,w] of LEX_EQ)   if(re.test(s)){eq+=w; hits.push([re.source.slice(0,28),w]);}
-  for(const [re,w] of LEX_MACRO)if(re.test(s)){mac+=w; hits.push([re.source.slice(0,28),w]);}
+  const cs=clauses(s);
+  const eqText=cs.filter(c=>!(MACRO_SUBJECT.test(c)&&!EQ_SUBJECT.test(c))).join(" ; ")||s;
+  const macText=cs.filter(c=>MACRO_SUBJECT.test(c)).join(" ; ")||s;
+  for(const [re,w] of LEX_EQ)   if(re.test(eqText)){eq+=w; hits.push([re.source.slice(0,28),w]);}
+  for(const [re,w] of LEX_MACRO)if(re.test(macText)){mac+=w; hits.push([re.source.slice(0,28),w]);}
+  if(eq&&!EQ_SUBJECT.test(s)&&MACRO_SUBJECT.test(s)){eq=0;hits.push(["macro subject, not equity",0]);}
   const negated=/\bnot\b|\bdenies\b|\bdespite\b|\bfails to\b/i.test(s);
   if(negated){eq*=-.55;mac*=-.55;}
   if(regime==="inverse") mac=-mac;                      /* good news is bad news */
   let entity=null,beta=1;
   for(const [t,re,w] of MEGACAP) if(re.test(s)){entity=t;beta=1+w*2.2;break;}
-  const raw=(eq*beta*.62)+(mac*.72);
+  /* The two halves are kept apart as well as summed. The sum is the Nasdaq's
+     reading, which is what the page shows by default; the halves are what
+     marketScore() needs to read the same headline for a different market. */
+  const eqPart=eq*beta*.62, macPart=mac*.72;
   const impact=HIGH_IMPACT.test(s)?3:MED_IMPACT.test(s)?2:1;
-  return {score:Math.round(clamp(raw,-100,100)),impact,entity,
+  return {score:Math.round(clamp(eqPart+macPart,-100,100)),impact,entity,
+          eq:eqPart,mac:macPart,subject:macPart?subjectOf(s):null,
           channel:Math.abs(mac)>Math.abs(eq)?"macro":"equity",hits:hits.slice(0,4)};
 }
 
@@ -794,6 +927,66 @@ function topicHit(text,topics){
 }
 /* ---8<--- end shared scorer ---8<--- */
 
+/* The day-shape reading. Shared with feed/dayshape.mjs, which carries the long
+   explanation of what it does and does not measure; tools/check-shared.mjs
+   fails if the two copies drift. In short: it reads the SIZE of the day you
+   are walking into, and says nothing useful about direction from here. */
+/* ---8<--- shared day shape: keep byte-identical to feed/dayshape.mjs ---8<--- */
+/* How many completed sessions make up "a typical day" for a market. */
+const SHAPE_LOOKBACK=20;
+
+/* What the overnight gap has been worth. Measured on the Nasdaq at 9:00 am New
+   York over 454 sessions, 30 April 2024 to 18 September 2026, from hourly bars.
+   `big` is how often the day finished more than 1.5% from the previous close;
+   `up` and `down` split that by direction; `rest` is the average move from
+   9:00 am to the close — the part you could still have traded.
+
+   Re-derive it with `npm run dayshape:study`. These are frequencies in one
+   sample of one market over two and a bit years. They are not a forecast, and
+   nothing here should be read as one. */
+const SHAPE_SAMPLE="454 Nasdaq sessions, Apr 2024 – Sep 2026";
+const SHAPE_BASE={big:.207,up:.093,down:.115};
+const SHAPE_BANDS=[
+  {id:"quiet",   max:.5,      n:240,big:.12,up:.05,down:.07,rest:.05,
+   lab:"an ordinary-looking day"},
+  {id:"lively",  max:1,       n:128,big:.23,up:.11,down:.12,rest:.01,
+   lab:"a livelier day than usual"},
+  {id:"outsized",max:Infinity,n:86, big:.42,up:.17,down:.24,rest:-.37,
+   lab:"an outsized day"}
+];
+/* The outsized band split by which way the gap went. This is the only
+   direction-flavoured number in here, and it is about how the day FINISHED,
+   not about what happens next: `rest` is negative on both sides. */
+const SHAPE_DIR={
+  up:  {n:51,big:.33,up:.29,down:.04,rest:-.40},
+  down:{n:35,big:.54,up:.00,down:.54,rest:-.32}
+};
+
+/**
+ * z is the gap divided by what a day normally moves in this market, so that
+ * one threshold means the same thing in a calm September and a violent April.
+ *
+ * `phase` decides whether the sample above is quoted at all:
+ *   "preopen" - 8:00-9:30 am, the window the sample was measured in
+ *   "early"   - overnight, the gap is still forming, so no odds are quoted
+ *   "session" - the bell has gone, so this is the day's move and not a gap,
+ *               and quoting odds for it would describe something half over
+ *
+ * Returns null rather than guessing when either input is missing.
+ */
+function dayShape(gapPct,typical,phase){
+  if(!Number.isFinite(gapPct)||!Number.isFinite(typical)||typical<=0) return null;
+  const z=gapPct/typical, a=Math.abs(z);
+  const band=SHAPE_BANDS.find(b=>a<b.max)||SHAPE_BANDS[SHAPE_BANDS.length-1];
+  const dir=z>=0?"up":"down";
+  const odds=phase==="preopen"?(band.id==="outsized"?SHAPE_DIR[dir]:band):null;
+  return {z:Math.round(z*100)/100,mult:Math.round(a*10)/10,
+          gapPct:Math.round(gapPct*100)/100,typical:Math.round(typical*100)/100,
+          band:band.id,label:band.lab,dir,phase:phase||"session",
+          odds:odds,base:SHAPE_BASE,sample:SHAPE_SAMPLE,lookback:SHAPE_LOOKBACK};
+}
+/* ---8<--- end shared day shape ---8<--- */
+
 /* =====================================================================
    MARKET MODEL
    No live quote feed can reach a sandboxed page, so the tape below is a
@@ -812,39 +1005,39 @@ function topicHit(text,topics){
 const INSTR=[
   {k:"nq", n:"NQ", lab:"Nasdaq 100", kind:"future", ccy:"USD", px:29700, vol:13, d:2, pt:20,
    micro:{n:"MNQ",pt:2}, opt:"QQQ", bench:"es",
-   giants:true,
-   drivers:{tnx:-1,dxy:-.6,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-1,dxy:-.6,vx:-1,cl:-.4},
    topics:["nasdaq","tech","fed","inflation","chip","ai","megacap"],
    tip:"The 100 biggest companies on the Nasdaq, mostly technology.",
    why:"Long-dated growth. Borrowing costs and the dollar press on what it is worth."},
 
   {k:"es", n:"ES", lab:"S&P 500", kind:"future", ccy:"USD", px:7700, vol:2.9, d:2, pt:50,
    micro:{n:"MES",pt:5}, opt:"SPY", bench:null,
-   giants:true,
-   drivers:{tnx:-.7,dxy:-.5,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-.7,dxy:-.5,vx:-1,cl:-.3},
    topics:["s&p","fed","inflation","earnings","economy"],
    tip:"The 500 biggest US companies — the broad US market.",
    why:"Wider and less rate-sensitive than the Nasdaq."},
 
   {k:"rty", n:"RTY", lab:"Smaller US firms", kind:"future", ccy:"USD", px:2890, vol:1.9, d:1, pt:50,
    micro:{n:"M2K",pt:5}, opt:"IWM", bench:"es",
-   giants:true,
-   drivers:{tnx:-1.2,dxy:-.3,vx:-1},
+   giants:true, equities:true,
+   drivers:{tnx:-1.2,dxy:-.3,vx:-1,cl:-.4},
    topics:["small cap","credit","fed","regional bank"],
    tip:"Two thousand smaller US companies.",
    why:"They borrow at floating rates, so they feel rate moves hardest of all."},
 
   {k:"ym", n:"YM", lab:"Dow 30", kind:"future", ccy:"USD", px:52000, vol:120, d:0, pt:5,
    micro:{n:"MYM",pt:0.5}, opt:"DIA", bench:"es",
-   giants:true,
-   drivers:{tnx:-.5,dxy:-.7,vx:-.9},
+   giants:true, equities:true,
+   drivers:{tnx:-.5,dxy:-.7,vx:-.9,cl:-.3},
    topics:["dow","industrial","tariff","trade"],
    tip:"Thirty large, mostly old-economy US companies.",
    why:"They sell abroad, so a strong dollar shrinks their overseas earnings."},
 
   {k:"nkd", n:"NKD", lab:"Nikkei 225", kind:"future", ccy:"JPY", px:64800, vol:180, d:0, pt:5,
-   opt:null, bench:null,
-   drivers:{usdjpy:1,vx:-.8,tnx:-.2},
+   opt:null, bench:null, equities:true,
+   drivers:{usdjpy:1,vx:-.8,tnx:-.2,cl:-.6},
    topics:["japan","boj","yen","carry trade","nikkei"],
    tip:"Japan's main share index.",
    why:"A weaker yen lifts Japanese exporters. When the Bank of Japan turns "+
@@ -945,7 +1138,7 @@ const cur=()=>byK(state.cfg.market);
    instruments in their own right. */
 const QUOTE_ROWS=()=>INSTR.concat(SERIES.filter(x=>!INSTR.some(i=>i.k===x.k)));
 
-const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{}};
+const market={live:false,stamp:null,q:{},levels:{},allLevels:{},options:{},typical:{},regime:null,sr:{}};
 
 function seedLevels(px,tick){
   const r=v=>Math.round(v/tick)*tick;
@@ -1013,9 +1206,29 @@ const state={
   signal:null,
   storeMode:"memory"
 };
+/* The same key the feed dedupes with, so a story the wire already holds is
+   recognised however many times it arrives. */
+const wireKey=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,60);
+
 function ingest(list,demo){
   const now=Date.now();
+  /* A story already on the wire is not a new story.
+     pollFeed() re-reads feed.json whenever it changes - every ten minutes on
+     AWS - and hands the whole wire back here. Without this guard a page left
+     open accumulated a copy per refresh: after four refreshes the wire held
+     220 entries and 55 distinct headlines, the news factor reported "32
+     stories in four hours" when there were 8, and the 220-entry cap then
+     evicted genuinely older headlines to make room for duplicates of recent
+     ones - quietly shrinking a four-hour window to about two pulls of real
+     news. The score itself survived, because everything duplicated equally
+     and a weighted mean does not notice, which is exactly why it went unseen.
+     Keeping the FIRST sighting matters: it is when we actually saw the story,
+     the same rule feed/history.mjs measures forward returns from. */
+  const seen=new Set(state.wire.map(w=>wireKey(w.txt)));
   for(const h of list){
+    const k=wireKey(h.txt);
+    if(seen.has(k)) continue;
+    seen.add(k);
     const sc=scoreHeadline(h.txt,state.cfg.regime==="inverse"?"inverse":"growth");
     state.wire.push({id:uid(),ts:h.ts||now-(h.ago||0)*60000,src:h.src||"Other",txt:h.txt,
       demo:!!demo,...sc});
@@ -1034,19 +1247,25 @@ function rescoreWire(){
    override direction entirely. Every number is shown with its reason.
    ===================================================================== */
 const HALFLIFE=45;                                    /* minutes */
-function tapeStats(windowMin,filterFn){
-  const now=Date.now(); let num=0,den=0,n=0,scored=0,top=null;
+/* `read` turns a wire item into the number this market should use. It is a
+   parameter rather than `w.score` because one headline means different things
+   to different markets, and the average the news factor takes has to be of
+   THIS market's readings. */
+function tapeStats(windowMin,filterFn,read){
+  const now=Date.now(); let num=0,den=0,n=0,scored=0,top=null,topScore=0;
+  const sc=read||(w=>w.score);
   for(const w of state.wire){
     const age=(now-w.ts)/60000; if(age>windowMin) continue;
     if(filterFn&&!filterFn(w)) continue;
+    const v=sc(w);
     const decay=Math.pow(.5,age/HALFLIFE);
     const tier=SRC_TIER[w.src]||SRC_TIER.Other;
     const imp=w.impact===3?1.6:w.impact===2?1.15:.8;
     const wt=decay*tier*imp;
-    num+=w.score*wt; den+=wt; n++; if(w.score!==0) scored++;
-    if(!top||Math.abs(w.score)*decay>Math.abs(top.score)*Math.pow(.5,((now-top.ts)/60000)/HALFLIFE)) top=w;
+    num+=v*wt; den+=wt; n++; if(v!==0) scored++;
+    if(!top||Math.abs(v)*decay>Math.abs(topScore)*Math.pow(.5,((now-top.ts)/60000)/HALFLIFE)){top=w;topScore=v;}
   }
-  return {mean:den?num/den:0,n,scored,top,weight:den};
+  return {mean:den?num/den:0,n,scored,top,topScore,weight:den};
 }
 function nextTier3(){
   const cal=calendar(3);
@@ -1074,15 +1293,46 @@ function driverPush(I,keys){
     if(!keys.includes(k)) continue;
     const ser=market.q[k]; if(!ser) continue;
     sc+=sign*ser.pct*(DRIVER_SCALE[k]||10);
-    parts.push(DRIVER_NAME[k]+" "+sgn(ser.pct)+"%"+(sign>0?" (helps)":" (hurts)"));
+    /* "(helps)" describes what this move is doing right now, not what the
+       series does in general. Labelling off `sign` alone printed "the US
+       borrowing rate -0.70% (hurts)" on a day falling yields were the single
+       best thing happening to the Nasdaq -- the score was right and the words
+       said the opposite of it. */
+    const push=sign*ser.pct;
+    parts.push(DRIVER_NAME[k]+" "+sgn(ser.pct)+"%"+
+      (Math.abs(push)<0.5?" (barely moving)":push>0?" (helping)":" (hurting)"));
   }
   return parts.length?{score:Math.round(clamp(sc,-100,100)),parts}:null;
 }
 
-/* Does this story plausibly touch this market? Topic words, or a tagged company
-   that is either this instrument or one of the giants inside it. */
+/* How this market feels about the price a headline is about: +1 when that price
+   going up is good news here, null when it has never said. Mirrors
+   driverSignFor() in feed/score.mjs, which matches on `key` where this matches
+   on `k`. */
+function driverSignFor(I,subject){
+  if(!subject) return null;
+  if(I.k===subject) return 1;                 /* a price is good for itself */
+  const d=(I.drivers||{})[subject];
+  return Number.isFinite(d)?d:null;
+}
+/* This market's reading of a headline, which is not the Nasdaq's. "Oil prices
+   tumble" is good news for an index and bad news for crude. */
+function scoreOf(w,I){
+  const a=typeof aiFor==="function"?aiFor(w,I):null;
+  if(a) return a.score;
+  return marketScore(w,driverSignFor(I,w.subject),!!(I.equities||I.kind==="stock"));
+}
+
+/* Does this story plausibly touch this market? Topic words, a price this market
+   has an opinion about, or a tagged company that is either this instrument or
+   one of the giants inside it. */
 function touches(w,I){
   if(topicHit(w.txt,I.topics)) return true;
+  /* A headline about a price reaches every market that declared a view on that
+     price. Before this, "Treasury yields ease as global borrowing costs tumble"
+     - the story behind a 2.96% day - reached no market at all, because
+     "yields" is in nobody's topic list and nobody wants it in all of them. */
+  if(w.subject&&driverSignFor(I,w.subject)!=null) return true;
   if(w.entity&&I.kind==="stock") return w.entity.toLowerCase()===I.k;
   /* A megacap story reaches the indices that hold the megacaps - not crude,
      gold or the Nikkei, which were swept in while this only filtered a list. */
@@ -1110,23 +1360,24 @@ function computeSignal(){
      that silence as "neutral" let this input speak with far more authority than
      it had earned, so its weight now scales with how much of the wire it could
      actually score. */
-  const tape=tapeStats(240,w=>touches(w,I));
+  const tape=tapeStats(240,w=>touches(w,I),w=>scoreOf(w,I));
   const cover=tape.n?tape.scored/tape.n:0;
   const tapeW=Math.round(.24*clamp(cover*2,.12,1)*1000)/1000;
   F.push({id:"tape",name:"What the news is saying",w:tapeW,
     score:Math.round(clamp(tape.mean*1.2,-100,100)),
-    note:tape.n
+    note:(ai.market===I.k&&Object.keys(ai.byKey).length?"read by Claude, not by the word list · ":"")+
+      (tape.n
       ?tape.n+" stories about "+I.lab+" in four hours, "+tape.scored+" of them with a reading"+
        (cover<.5?" — so this counts for less than usual":"")+
        (tape.top?" · loudest: "+tape.top.txt.slice(0,52)+"…":"")
-      :"Nothing about "+I.lab+" has come in over the last four hours"});
+      :"Nothing about "+I.lab+" has come in over the last four hours")});
 
   /* 2 — catalyst posture */
   const nx=nextTier3(); let cScore=0,cNote="Nothing major is due any time soon";
   if(nx){
     if(nx.mins>0&&nx.mins<=90){cScore=0;cNote=nx.ev.name+" in "+dur(nx.mins)+" — nobody can know which way it will go until it lands";}
     else if(nx.mins<=0&&nx.mins>-90){
-      const post=tapeStats(Math.max(8,-nx.mins),w=>w.channel==="macro"||w.impact===3);
+      const post=tapeStats(Math.max(8,-nx.mins),w=>w.channel==="macro"||w.impact===3,w=>scoreOf(w,I));
       cScore=Math.round(clamp(post.mean*1.35,-100,100));
       cNote=nx.ev.name+" came out "+dur(-nx.mins)+" ago — this reads how people reacted, not the number itself";
     } else cNote=nx.ev.name+" in "+dur(nx.mins)+" — too far off to change anything today";
@@ -1172,7 +1423,7 @@ function computeSignal(){
      Currencies and commodities have no equivalent, so they simply omit it. */
   if(I.giants||I.kind==="stock"){
     const own=I.kind==="stock";
-    const mc=tapeStats(300,w=>own?(w.entity||"").toLowerCase()===I.k:!!w.entity);
+    const mc=tapeStats(300,w=>own?(w.entity||"").toLowerCase()===I.k:!!w.entity,w=>scoreOf(w,I));
     F.push({id:"mega",name:own?("News about "+I.lab):"The giant companies",w:.10,
       score:Math.round(clamp(mc.mean*1.15,-100,100)),
       note:mc.n?(mc.n+" stor"+(mc.n===1?"y":"ies")+(own?" about "+I.lab
@@ -1221,6 +1472,17 @@ function computeSignal(){
         "place to join in."});
   if(conf<30) gates.push({t:"We are not confident",d:"The six inputs disagree with each other, or the news we have is too old to lean on."});
 
+  /* The size of the day, which is a different question from the direction of
+     it and is deliberately kept out of the composite. Folding a reading that
+     predicts range into a score that means direction would make the score
+     bigger on exactly the days it knows least about the way. `pct` is always
+     measured against the previous close, so the same number is the overnight
+     gap before the bell and the day's travel after it - only what may honestly
+     be said about it changes, which is what `phase` carries. */
+  const phase=sess.id==="premkt"?"preopen"
+             :(sess.id==="asia"||sess.id==="london"||sess.id==="globex")?"early":"session";
+  const shape=dayShape((q[I.k]||{}).pct,market.typical[I.k],phase);
+
   /* the verdict, in words rather than trading shorthand. `blurb` is the plain
      sentence under the headline; `dir` says which way the evidence leans. */
   const a=Math.abs(composite); let tier,label,blurb,dir=composite>0?"up":"down";
@@ -1256,7 +1518,7 @@ function computeSignal(){
   const size=tier===0?0:Math.max(0,Math.floor(sizeRaw*(tier===1?.34:tier===2?.67:1)));
 
   return {t,sess,factors:F,composite,conf,gates,tier,label,blurb,dir,size,stop,mult,
-          instr:I,px:nq,useMicro,cover,opt,dayMove,pricedToday,
+          instr:I,px:nq,useMicro,cover,opt,dayMove,pricedToday,shape,
           next:nx,tape,contract:I.kind==="future"?frontMonth(t,I):I.n};
 }
 
@@ -1621,7 +1883,220 @@ const contractName=(I,micro,n)=>{
   return one+(n===1?"":"s");
 };
 
+
+/* =====================================================================
+   FLOORS AND CEILINGS
+   The prices this market is likely to be turned at: the session levels the
+   page works out for itself, plus the ones the feed found in sixty days of
+   hourly bars, ranked together. Nothing here is projected — when a market is
+   at its highest in sixty days there is genuinely nothing above it, and the
+   panel says so rather than drawing a line out of thin air.
+   ===================================================================== */
+const SESSION_LEVELS=[
+  ["vwap","today's average price",8],
+  ["pdh","yesterday's high",7],   ["pdl","yesterday's low",7],
+  ["pdc","where yesterday finished",6],
+  ["onh","the overnight high",5], ["onl","the overnight low",5],
+  ["ibh","the first hour's high",5],["ibl","the first hour's low",5]
+];
+function whyLevel(x){
+  if(x.extreme==="high") return "the highest it has been in sixty days";
+  if(x.extreme==="low")  return "the lowest it has been in sixty days";
+  if(x.touches>=2){
+    let s="turned back here "+x.touches+" times, last "+
+      (x.age<1?"today":x.age<2?"yesterday":Math.round(x.age)+" days ago");
+    if(x.flipped) s+=", and it has been both a floor and a ceiling";
+    if(x.round)   s+=" — and it is a round number";
+    return s;
+  }
+  return "a round number, which traders watch whether or not it has stopped anything before";
+}
+function floorsAndCeilings(I){
+  const q=market.q[I.k]; if(!q||!Number.isFinite(q.last)) return null;
+  const spot=q.last, L=market.allLevels[I.k]||{}, rows=[];
+  for(const [k,lab,st] of SESSION_LEVELS)
+    if(Number.isFinite(L[k])) rows.push({px:L[k],why:lab,strength:st,today:true});
+  const sr=market.sr[I.k];
+  if(sr) for(const x of (sr.res||[]).concat(sr.sup||[]))
+    if(Number.isFinite(x.px)) rows.push({px:x.px,why:whyLevel(x),strength:x.strength||1});
+  if(!rows.length) return null;
+
+  /* Two levels a tenth of a per cent apart are one level. Keep the stronger
+     and let it carry both reasons, so "yesterday's high" and "turned back here
+     nine times" show up as the same line rather than two. */
+  rows.sort((a,b)=>a.px-b.px);
+  const merged=[];
+  for(const r of rows){
+    const last=merged[merged.length-1];
+    if(last&&Math.abs(r.px-last.px)/last.px<=0.0012){
+      if(r.strength>last.strength){ last.px=r.px; last.why=r.why+" · "+last.why; last.strength=r.strength+1; }
+      else { last.why+=" · "+r.why; last.strength+=1; }
+      last.today=last.today||r.today;
+    } else merged.push({...r});
+  }
+  /* Strength alone put a level touched twenty times four per cent away above
+     today's own average price less than one per cent away. Nobody trades
+     against a wall that far off, so relevance is strength discounted by
+     distance, measured in units of what this market covers in a normal day —
+     the same yardstick the day-shape reading uses, so "far" means the same
+     thing in a calm week and a violent one. */
+  const typical=market.typical[I.k]||null;
+  for(const r of merged){
+    const days=Math.abs(r.px/spot-1)*100/(typical||1);
+    r.relevance=r.strength/(1+days*days*0.6);
+  }
+  const pick=dir=>merged.filter(x=>dir>0?x.px>spot*1.0003:x.px<spot*0.9997)
+    .sort((a,b)=>b.relevance-a.relevance).slice(0,4)
+    .sort((a,b)=>dir>0?a.px-b.px:b.px-a.px);
+  return {spot,typical,res:pick(1),sup:pick(-1),haveSwing:!!sr};
+}
+function levelsPanel(I){
+  const fc=floorsAndCeilings(I); if(!fc) return "";
+  const dist=v=>{
+    const pts=Math.abs(v-fc.spot), pct=Math.abs(v/fc.spot-1)*100;
+    const days=fc.typical?pct/fc.typical:null;
+    return fmt(pts,I.d>2?I.d:0)+" away · "+fmt(pct,2)+"%"+
+      (days?" · "+(days<0.15?"a nudge away":fmt(days,1)+" normal day"+(days<0.95||days>=1.05?"s":"")):"");
+  };
+  const list=(arr,dir)=>{
+    if(!arr.length) return '<div class="empty" style="margin:4px 0">Nothing '+(dir>0?"above":"below")+
+      ' it on the record — '+esc(I.lab)+' is at the '+(dir>0?"top":"bottom")+' of its sixty-day range, '+
+      'so there is no price here that has turned it back before. That is worth knowing rather than '+
+      'a gap in the data.</div>';
+    return arr.map(x=>'<div class="lvrow'+(x.today?" today":"")+'">'+
+      '<b class="mono">'+fmt(x.px,I.d)+'</b>'+
+      '<span class="d">'+dist(x.px)+'</span>'+
+      '<span class="w">'+esc(x.why)+'</span></div>').join("");
+  };
+  return '<hr class="sep"><div class="lab">Where it is likely to be stopped</div>'+
+    '<div class="note" style="margin-top:3px;margin-bottom:6px">Prices below come from two places: the levels '+
+    'today has set for itself, and prices this market has actually been turned back at over the last sixty days. '+
+    'Nothing is projected — if there is nothing above or below, it says so.</div>'+
+    '<div class="lab" style="color:var(--short)">Ceilings above</div>'+list(fc.res,1)+
+    '<div class="lvnow"><b class="mono">'+fmt(fc.spot,I.d)+'</b><span>trading here now</span></div>'+
+    '<div class="lab" style="color:var(--long)">Floors below</div>'+list(fc.sup,-1)+
+    (fc.haveSwing?"":'<div class="note" style="margin-top:6px">Only today’s own levels are shown — '+
+      'the sixty-day history for this market did not load.</div>');
+}
+
+
+/* The two lines worth having on the Verdict screen: the nearest thing above
+   and the nearest thing below. The full reasoning lives in Prices. */
+function nearestLevels(I){
+  const fc=floorsAndCeilings(I); if(!fc) return "";
+  /* res is sorted upward from spot and sup downward, so index 0 is the
+     nearest in both. */
+  const up=fc.res[0]||null, dn=fc.sup[0]||null;
+  if(!up&&!dn) return "";
+  const one=(x,dir)=>{
+    if(!x) return '<div class="lvrow"><b class="mono">—</b><span class="d">&nbsp;</span>'+
+      '<span class="w">nothing '+(dir>0?"above":"below")+' it in sixty days</span></div>';
+    return '<div class="lvrow'+(x.today?" today":"")+'"><b class="mono">'+fmt(x.px,I.d)+'</b>'+
+      '<span class="d">'+fmt(Math.abs(x.px-fc.spot),I.d>2?I.d:0)+' away</span>'+
+      '<span class="w">'+esc(x.why.split(" · ")[0])+'</span></div>';
+  };
+  return '<div><div class="lab" style="margin-bottom:4px">The nearest floor and ceiling</div>'+
+    one(up,1)+one(dn,-1)+
+    '<div class="note" style="margin-top:4px">Where it is likely to be stopped if it keeps going. '+
+    'The full list, and why each one counts, is in Prices.</div></div>';
+}
+
+
+/* =====================================================================
+   READINGS PASTED BACK FROM CLAUDE
+   The word list reads about half the headlines that reach this market, and
+   most of what it misses is not lexicon-shaped. The Brief app can hand the
+   wire over and ask for readings; this takes them back.
+   Nothing here talks to anything: you paste the prompt into Claude yourself
+   and paste the answer back, so the stack still holds no key and makes no
+   call. The readings are filed against the market they were asked about,
+   because "what does this mean" has a different answer for crude than for
+   the Nasdaq, and a reading borrowed across markets would be exactly the
+   inverted record this tool spent a session removing.
+   ===================================================================== */
+function applyAiScores(text,marketKey){
+  let rows;
+  try{
+    const m=String(text||"").match(/\[[\s\S]*\]/);
+    rows=JSON.parse(m?m[0]:text);
+  }catch(e){ return {ok:false,msg:"That does not look like the JSON array it asked for."}; }
+  if(!Array.isArray(rows)||!rows.length) return {ok:false,msg:"That JSON has no rows in it."};
+  /* The wire in the order the prompt listed it, which is what `n` counts. */
+  const listed=state.wire.slice(0,Math.max(briefCfg.wire,60));
+  const byKey={}; let used=0,skipped=0;
+  for(const r of rows){
+    const v=Number(r&&r.score);
+    if(!Number.isFinite(v)){ skipped++; continue; }
+    const w=Number.isFinite(Number(r.n))?listed[Number(r.n)-1]:null;
+    if(!w){ skipped++; continue; }
+    byKey[wireKey(w.txt)]={score:Math.max(-100,Math.min(100,Math.round(v))),
+                         why:String(r.why||"").slice(0,120)};
+    used++;
+  }
+  if(!used) return {ok:false,msg:"None of those rows matched a headline on the wire."};
+  ai.market=marketKey; ai.at=Date.now(); ai.byKey=byKey;
+  return {ok:true,msg:"Using "+used+" reading"+(used===1?"":"s")+" from Claude for "+
+    byK(marketKey).lab+(skipped?", and ignored "+skipped+" row"+(skipped===1?"":"s")+" it could not place":"")+"."};
+}
+/* A pasted reading counts only for the market it was asked about. */
+const aiFor=(w,I)=>(ai.market===I.k&&ai.byKey[wireKey(w.txt)])||null;
+function clearAi(){ ai.market=null; ai.at=0; ai.byKey={}; }
+
 /* ------------------------------------------------------------ VERDICT */
+
+/* The day-shape panel. Everything it says is in plain words and everything it
+   claims is attributed to the sample it came from, because the whole point of
+   it is to be believed exactly as far as it deserves and no further. */
+function shapePanel(s){
+  const sh=s.shape; if(!sh) return "";
+  const I=s.instr, pcx=v=>Math.round(v*100)+"%";
+  const big=sh.band==="outsized";
+  const way=sh.dir==="up"?"above":"below";
+  let h='<div class="shape'+(big?" big":"")+'">';
+
+  if(sh.phase==="session"){
+    h+='<h3>How far today has already travelled</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' where it finished yesterday. '+
+       'This market normally covers '+fmt(sh.typical,2)+'% in a whole day, averaged over its last '+
+       sh.lookback+' sessions.</p>'+
+       '<p>US shares are open, so this is the day’s travel and not the gap it started with. '+
+       'The pre-open figures are not quoted here — they were measured at 9:00 am, and they would be '+
+       'describing something that has already half happened.</p>';
+  } else if(sh.phase==="early"){
+    h+='<h3>'+(big?"Shaping up to be a big day":"Nothing unusual about the overnight so far")+'</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day, so far</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' yesterday’s close, against the '+
+       fmt(sh.typical,2)+'% it normally covers in a whole day.</p>'+
+       '<p>It is still early and the gap is not finished forming. The track record below is measured at '+
+       '9:00 am New York, so come back then before reading anything into this.</p>';
+  } else {
+    h+='<h3>'+(big?"Today is shaped like a big day":"Today is shaped like "+esc(sh.label))+'</h3>'+
+       '<div class="mults">'+fmt(sh.mult,1)+'&#215; a normal day</div>'+
+       '<p>'+esc(I.lab)+' is '+fmt(Math.abs(sh.gapPct),2)+'% '+way+' yesterday’s close and US shares '+
+       'have not opened yet. This market normally covers '+fmt(sh.typical,2)+'% in a whole day, averaged '+
+       'over its last '+sh.lookback+' sessions.</p>';
+    const o=sh.odds;
+    if(o){
+      h+='<p>Of the '+o.n+' days in our sample that looked like this at 9:00 am:</p>'+
+         '<div class="odds">'+
+         '<div><b>'+pcx(o.big)+'</b><i>finished more than 1.5% from yesterday, either way '+
+           '('+pcx(sh.base.big)+' of all days)</i></div>'+
+         '<div><b>'+pcx(o.up)+'</b><i>finished more than 1.5% up ('+pcx(sh.base.up)+' of all days)</i></div>'+
+         '<div><b>'+pcx(o.down)+'</b><i>finished more than 1.5% down ('+pcx(sh.base.down)+' of all days)</i></div>'+
+         '</div>'+
+         '<p class="blunt">This is a warning about how far today could travel. It is not a reason to buy '+
+         'or to sell. On those same '+o.n+' days the move from 9:00 am to the close averaged '+
+         sgn(o.rest)+'% — so someone who read a start like this as a signal and acted on it at 9:00 am '+
+         'lost money on average. What it should change is how wide your stop is, how much you buy, and '+
+         'whether you are sitting at the screen at all. Not which way you lean.</p>';
+    }
+  }
+  h+='<p style="color:var(--ink-3);font-size:11px">Measured over '+esc(sh.sample)+'. '+
+     'Frequencies in one sample of one market, not a forecast.</p></div>';
+  return h;
+}
+
 R.signal=function(b){
   const s=state.signal; if(!s){b.innerHTML="";return;}
   const dirc=s.tier===0?"stand":(s.composite>0?"l":"s");
@@ -1638,6 +2113,9 @@ R.signal=function(b){
      '<div class="note" style="margin-top:7px;color:var(--ink-2)">'+esc(s.blurb)+'</div>'+
      '<div class="note" style="margin-top:4px">The score runs from &#8722;100 (everything points down) to +100 '+
      '(everything points up). The percentage next to it is how much the tool trusts its own reading right now.</div></div>';
+
+  h+=shapePanel(s);
+  h+=nearestLevels(s.instr);
 
   if(s.gates.length) for(const g of s.gates)
     h+='<div class="gate"><b>&#9888;</b><div><b>'+esc(g.t)+'</b> &#8212; '+esc(g.d)+'</div></div>';
@@ -1687,8 +2165,13 @@ let wireFilter="all";
    and anything held only as a class on an element is wiped by that redraw. */
 const wireOpen=new Set();
 R.wire=function(b){
+  /* Every score on this screen is THIS market's reading of the story, matching
+     what the Verdict's news factor is averaging. The same headline shows +22
+     with the Nasdaq selected and \u221222 with crude, and it should: cheaper oil
+     is good news for one and bad news for the other. */
+  const I=cur(), sc=w=>scoreOf(w,I);
   const f=state.wire.filter(w=>wireFilter==="all"||(wireFilter==="hi"&&w.impact===3)||
-    (wireFilter==="bull"&&w.score>15)||(wireFilter==="bear"&&w.score<-15)||
+    (wireFilter==="bull"&&sc(w)>15)||(wireFilter==="bear"&&sc(w)<-15)||
     (wireFilter==="mega"&&w.entity));
   let h='';
   if(state.wire.some(w=>w.demo))
@@ -1706,7 +2189,7 @@ R.wire=function(b){
     const age=mins<60?mins+"m":Math.floor(mins/60)+"h"+pad(mins%60);
     h+='<div class="item'+(wireOpen.has(w.id)?" open":"")+'" data-id="'+w.id+
        '" title="Tap to see why it scored this way">'+
-       '<div class="sc '+cls(w.score)+'">'+(w.score>0?"+":"")+w.score+
+       '<div class="sc '+cls(sc(w))+'">'+(sc(w)>0?"+":"")+sc(w)+
        '<small>'+(w.channel==="macro"?"ECONOMY":"BUSINESS")+'</small></div><div>'+
        '<h4>'+esc(w.txt)+'</h4><div class="meta">'+
        '<span class="chip '+(w.impact===3?"hi":w.impact===2?"md":"lo")+'">'+
@@ -1714,7 +2197,7 @@ R.wire=function(b){
        (w.entity?'<span class="chip a">'+w.entity+'</span>':'')+
        (w.demo?'<span class="chip lo">example</span>':'')+
        '<span>'+esc(w.src)+'</span><span>&#183;</span><span>'+age+' ago</span></div>'+
-       '<div class="why">'+wireWhy(w)+'</div></div></div>';
+       '<div class="why">'+wireWhy(w,I)+'</div></div></div>';
   }
   h+='</div>';
   h+='<div class="note" style="margin-top:8px">Each story is scored from &#8722;100 to +100 for what it means for this '+
@@ -1728,10 +2211,25 @@ R.wire=function(b){
     n.classList.toggle("open",wireOpen.has(id));
   });
 };
-function wireWhy(w){
-  let s="This one reads as <b>"+(w.score>15?"good news for this index":w.score<-15?"bad news for this index":
+function wireWhy(w,I){
+  I=I||cur();
+  const v=scoreOf(w,I);
+  const a=aiFor(w,I);
+  if(a){
+    const lex=marketScore(w,driverSignFor(I,w.subject),!!(I.equities||I.kind==="stock"));
+    return "<b>Read by Claude</b>, not by the word list, because you pasted its answer in. It said <b>"+
+      (v>0?"+":"")+v+"</b>"+(a.why?" \u2014 "+esc(a.why):"")+". The word list on its own said "+
+      (lex>0?"+":"")+lex+(lex===v?" (the same)":lex===0?" (nothing \u2014 no phrase it knows matched)":"")+
+      ". Nothing was sent anywhere: you carried the question and the answer yourself.";
+  }
+  let s="This one reads as <b>"+(v>15?"good news for "+esc(I.lab):v<-15?"bad news for "+esc(I.lab):
     "neither good nor bad")+"</b>";
-  s+=w.score>-16&&w.score<16?" — no phrase we recognise stood out, so judge it yourself. ":". ";
+  s+=v>-16&&v<16?" — no phrase we recognise stood out, so judge it yourself. ":". ";
+  /* The one place the per-market sign is visible, so it is worth saying out
+     loud rather than leaving the reader to wonder why crude disagrees. */
+  if(w.subject&&v&&Math.sign(v)!==Math.sign(w.score))
+    s+="Note that this reads the <b>opposite</b> way for "+esc(I.lab)+" than it does for share prices "+
+       "generally, because of what it is about: the same move in that price helps one and hurts the other. ";
   s+=w.channel==="macro"
     ? "It is about the economy and interest rates. You have told the tool that strong economic news is currently <b>"+
       (state.cfg.regime==="inverse"?"bad":"good")+"</b> news for share prices, which you can change in Settings. "
@@ -1857,6 +2355,8 @@ R.tape=function(b){
       '\u201crest of today\u201d figure shrinks as the session runs out, so it is worth reading on its own '+
       'rather than against a whole day\u2019s move.</div>';
   }
+  h+=levelsPanel(I);
+
   h+='<hr class="sep"><div class="lab">Prices worth watching today</div>'+
      '<div class="note" style="margin-top:3px;margin-bottom:2px">Prices often stall or turn around at yesterday\'s '+
      'high and low, at the overnight range, and at the day\'s average price. The orange line is where it is trading now.</div>'+
@@ -2050,8 +2550,28 @@ const ASKS={
           "now, and what would I be seeing if it were?",
   risk:"Look at my plan for losing money: where I get out if I am wrong, how much I would be putting on, and where "+
        "the first profit target sits. What am I not thinking about?",
+  /* The one question that asks for something back rather than an opinion. The
+     word list reads about half the headlines that reach this market at all,
+     and most of what it misses is not lexicon-shaped: corporate actions, index
+     mechanics, anything where the meaning is in what the words are ABOUT. So
+     this hands the wire over and asks for readings in a form the page can
+     take back. No key, no cost to the stack, and nothing here is sent
+     anywhere - you paste it into Claude yourself. */
+  score:"Score the headlines above for me. For each one, give a number from \u2212100 to +100 for what it means for "+
+        "**this market specifically** over the next few hours \u2014 not whether it is good news in general, and not "+
+        "how it reads for shares generally if I have asked you about crude or gold.\n\n"+
+        "Reply with nothing but a JSON array, one object per headline, in the order they appear:\n"+
+        "`[{\"n\": 1, \"score\": -35, \"why\": \"six words\"}, ...]`\n\n"+
+        "Rules I care about more than coverage:\n"+
+        "- **0 means you genuinely cannot tell.** An opinion piece, a question headline, a story about a company "+
+        "too small to move the index \u2014 all of those are 0. I would much rather have a gap than a guess.\n"+
+        "- A story about a price (yields, oil, the dollar) is about what that price means **for this market**. "+
+        "Falling yields are good for the Nasdaq and bad for the dollar-yen.\n"+
+        "- Size the number by how much it could actually move this market today, not by how dramatic it sounds.\n"+
+        "- Do not invent headlines, and do not skip any \u2014 every headline gets a row, even if that row is 0.",
   none:""
 };
+const ai={market:null,at:0,byKey:{}};
 const briefCfg={ask:"read",custom:"",wire:12,cal:true,play:true,jrnl:true,method:false};
 
 function buildPrompt(){
@@ -2104,6 +2624,39 @@ function buildPrompt(){
        (q[I.k].pct>=q[I.bench].pct?"ahead":"behind")+")");
   push("");
 
+  if(s.shape){
+    const sh=s.shape, pcx=v=>Math.round(v*100)+"%";
+    push("## The size of today, which is a separate question from its direction");
+    push("- "+I.lab+" is "+fmt(Math.abs(sh.gapPct),2)+"% "+(sh.dir==="up"?"above":"below")+
+         " yesterday's close, which is **"+fmt(sh.mult,1)+" times** the "+fmt(sh.typical,2)+
+         "% it normally covers in a whole day (mean absolute daily move, last "+sh.lookback+" sessions).");
+    push("- Before the bell that reads as "+sh.label+"; right now the tool is in its \""+sh.phase+"\" phase.");
+    if(sh.odds)
+      push("- Of "+sh.odds.n+" days in the sample that looked like this at 9:00 am, "+pcx(sh.odds.big)+
+           " finished more than 1.5% from the previous close (against "+pcx(sh.base.big)+" of all days): "+
+           pcx(sh.odds.up)+" up, "+pcx(sh.odds.down)+" down. On those same days the move from 9:00 am to "+
+           "the close averaged "+sgn(sh.odds.rest)+"%, so this is a warning about range and not a reason "+
+           "to buy or sell.");
+    push("- Sample: "+sh.sample+". Frequencies, not a forecast.");
+    push("");
+  }
+
+  {
+    const fc=floorsAndCeilings(I);
+    if(fc){
+      push("## Where it is likely to be stopped",
+           "Built from the levels today has set and from prices this market has actually been turned "+
+           "back at over the last sixty days. Nothing is projected.");
+      push("Ceilings above:");
+      if(!fc.res.length) push("- none \u2014 it is at the top of its sixty-day range");
+      for(const x of fc.res) push("- "+fmt(x.px,I.d)+"  ("+fmt(Math.abs(x.px-fc.spot),0)+" away) \u2014 "+x.why);
+      push("Floors below:");
+      if(!fc.sup.length) push("- none \u2014 it is at the bottom of its sixty-day range");
+      for(const x of fc.sup) push("- "+fmt(x.px,I.d)+"  ("+fmt(Math.abs(x.px-fc.spot),0)+" away) \u2014 "+x.why);
+      push("");
+    }
+  }
+
   push("## Prices worth watching, and how far today's "+fmt(nq,2)+" is from each");
   for(const [n,v] of [["Yesterday's high",L.pdh],["Overnight high",L.onh],["First-hour high",L.ibh],
                       ["Today's average price",L.vwap],["Yesterday's close",L.pdc],["First-hour low",L.ibl],
@@ -2112,16 +2665,21 @@ function buildPrompt(){
   push("");
 
   if(briefCfg.wire>0){
-    const rows=state.wire.slice(0,briefCfg.wire);
+    /* Scoring needs every headline and a number to answer against; reading
+       needs a handful. */
+    const scoring=briefCfg.ask==="score";
+    const rows=state.wire.slice(0,scoring?Math.max(briefCfg.wire,60):briefCfg.wire);
     push("## The news, newest first",
          "Each headline is scored from \u2212100 to +100 by a simple list of words and phrases, for what it means "+
-         "for this index rather than for whether it is good news in general.",
+         "for "+I.lab+" specifically rather than for whether it is good news in general \u2014 a story about a price "+
+         "falling can be good for one market and bad for another, and the sign below is this one's.",
          "A score of **0 means no phrase in that list matched**, not that the story is unimportant \u2014 judge those "+
          "ones yourself, and tell me if the word list is missing something it ought to be catching.");
     if(!rows.length) push("_no headlines_");
     for(const w of rows){
       const mins=Math.round((Date.now()-w.ts)/60000);
-      push("- **["+(w.score>0?"+":"")+w.score+"]** "+w.txt+
+      const v=scoreOf(w,I);
+      push((scoring?(rows.indexOf(w)+1)+". ":"- ")+"**["+(v>0?"+":"")+v+"]** "+w.txt+
            "  \u2014 "+w.src+", "+(mins<60?mins+"m":Math.floor(mins/60)+"h")+" ago, "+
            (w.impact===3?"big story":w.impact===2?"medium story":"small story")+
            ", about "+(w.channel==="macro"?"the economy and interest rates":"how companies are doing")+
@@ -2206,7 +2764,8 @@ R.brief=function(b){
     'choose what to include, then copy.</div>';
   h+='<div class="lab" style="margin-bottom:4px">What do you want to ask?</div>';
   h+='<div class="filters">'+
-    [["read","What should I make of this?"],["next","The next big event"],["levels","Which prices matter"],
+    [["read","What should I make of this?"],["score","Score the news for me"],
+     ["next","The next big event"],["levels","Which prices matter"],
      ["against","Argue the other way"],["risk","Check my risk"],["none","Just the facts"],["custom","My own question"]]
      .map(x=>'<button class="btn'+(briefCfg.ask===x[0]?" on":"")+'" data-a="'+x[0]+'">'+x[1]+'</button>').join("")+
     '</div>';
@@ -2225,8 +2784,36 @@ R.brief=function(b){
      '<span class="note" id="bp-msg">'+text.length.toLocaleString()+' characters, about '+
      Math.round(text.length/5.5).toLocaleString()+' words</span></div>';
   h+='<textarea id="bp-out" class="briefout" readonly spellcheck="false"></textarea>';
+
+  /* The one question that expects something back. Everything else here is a
+     one-way prompt; this closes the loop without the stack ever holding a key
+     or making a call. */
+  if(briefCfg.ask==="score"){
+    const live=ai.market===cur().k&&Object.keys(ai.byKey).length;
+    h+='<hr class="sep"><div class="lab">Paste what Claude sends back</div>'+
+      '<div class="note" style="margin:3px 0 6px">It will reply with a JSON array. Paste the whole thing in here and '+
+      'the News panel and the score will use those readings instead of the word list \u2014 for '+esc(cur().lab)+
+      ' only, because a reading of "oil falls" is not transferable to the oil market.</div>'+
+      '<textarea id="bp-in" placeholder="[{&quot;n&quot;: 1, &quot;score&quot;: -35, &quot;why&quot;: \u2026}, \u2026]" '+
+      'style="width:100%;min-height:80px;font-family:var(--mono);font-size:11px"></textarea>'+
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:6px">'+
+      '<button class="btn pri" id="bp-use">Use these readings</button>'+
+      (live?'<button class="btn" id="bp-clear">Back to the word list</button>':'')+
+      '<span class="note" id="bp-inmsg">'+(live?
+        "Using "+Object.keys(ai.byKey).length+" readings from Claude, pasted "+
+        Math.max(1,Math.round((Date.now()-ai.at)/60000))+"m ago.":"")+'</span></div>';
+  }
+
   b.innerHTML=h;
   $("#bp-out",b).value=text;
+  const useBtn=$("#bp-use",b);
+  if(useBtn) useBtn.onclick=()=>{
+    const r=applyAiScores($("#bp-in",b).value,cur().k);
+    $("#bp-inmsg",b).textContent=r.msg;
+    if(r.ok){ state.signal=computeSignal(); paintChrome(); renderAll(); }
+  };
+  const clrBtn=$("#bp-clear",b);
+  if(clrBtn) clrBtn.onclick=()=>{ clearAi(); state.signal=computeSignal(); paintChrome(); renderAll(); };
 
   b.querySelectorAll("[data-a]").forEach(n=>n.onclick=()=>{briefCfg.ask=n.dataset.a;renderApp("brief");});
   b.querySelectorAll("[data-t]").forEach(n=>n.onclick=()=>{briefCfg[n.dataset.t]=!briefCfg[n.dataset.t];renderApp("brief");});
@@ -2248,8 +2835,39 @@ R.brief=function(b){
 /* ----------------------------------------------------------- SETTINGS */
 R.set=function(b){
   const c=state.cfg;
-  const row=(lab,ctl,note)=>'<div style="margin-bottom:11px"><div class="lab" style="margin-bottom:4px">'+lab+'</div>'+
-    ctl+(note?'<div class="note" style="margin-top:3px">'+note+'</div>':'')+'</div>';
+
+/* What the feed's own record says about the switch above. This is the one
+   setting the tool can check on itself: every score in history.json is written
+   in the "growth" regime, so economic news reading backwards there is what
+   "inflation" looks like from the tape.
+   It withholds a verdict rather than guessing, in two different ways — too
+   small a sample, and both channels reading backwards at once, which means the
+   word list is wrong rather than the switch. */
+function regimeNote(){
+  const r=market.regime;
+  if(!r) return "";
+  const agrees=r.says&&r.says===state.cfg.regime;
+  const box=(tone,txt)=>'<div style="margin-top:7px;padding:8px 10px;border-radius:var(--r);font-size:12px;line-height:1.5;'+
+    'border:1px solid var(--line);border-left:3px solid '+tone+';background:var(--surface-2)">'+txt+'</div>';
+  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  if(!r.says)
+    return box("var(--ink-3)","<b>The tool cannot check this yet.</b> It compares what economic news "+
+      "has actually been worth against what company news has been worth, and there is "+esc(r.why)+".");
+  const said=r.says==="inverse"?"good economic news has been BAD for share prices":
+                                "good economic news has been GOOD for share prices";
+  if(agrees)
+    return box("var(--long)","<b>The record agrees with this setting.</b> Over "+r.days+" days, "+said+
+      " \u2014 "+esc(r.why)+".");
+  return box("var(--warn)","<b>The record disagrees with this setting.</b> Over "+r.days+" days, "+said+
+    ", which is the other option above. "+esc(cap(r.why))+". This one setting flips the sign of every "+
+    "reading about the economy, so it is worth a look at whether it is still right.");
+}
+
+  /* `extra` lands after the explanation rather than inside it: the regime check
+     below is a panel in its own right and nesting it in a .note div left it
+     rendering as small grey body text. */
+  const row=(lab,ctl,note,extra)=>'<div style="margin-bottom:11px"><div class="lab" style="margin-bottom:4px">'+lab+'</div>'+
+    ctl+(note?'<div class="note" style="margin-top:3px">'+note+'</div>':'')+(extra||'')+'</div>';
   let h='';
   h+=row("Appearance",
     '<select id="s-sess"><option value="night"'+(c.session==="night"?" selected":"")+'>Dark</option>'+
@@ -2260,7 +2878,7 @@ R.set=function(b){
     "This is the most important setting here. When central banks are fighting inflation, a strong jobs report is "+
     "actually bad news for shares, because it means interest rates stay high for longer and future company profits "+
     "are worth less today. When growth is the worry, the same report is good news. Set this wrong and half of what "+
-    "the tool tells you will be back to front.");
+    "the tool tells you will be back to front.",regimeNote());
   h+=row("Starting price for the practice data",
     '<input type="number" id="s-ref" value="'+c.ref+'" step="1">',
     "Only used while the prices are made up. Put in roughly where the Nasdaq-100 is actually trading, so that the "+
@@ -2431,6 +3049,15 @@ function paintChrome(){
   fp.title=market.live?"Real prices and headlines, pulled "+(market.stamp||""):
     "Made-up prices and example headlines, so you can try the tool out — see Settings for how to plug in real ones";
   let h="";
+  /* The one thing that has to be visible without opening anything: a day that
+     is shaped unusually large. It says nothing about direction, so the chip
+     carries a size and the word "normal" and no colour that means up or down. */
+  if(s.shape&&s.shape.band==="outsized")
+    h+='<span class="tk" title="'+esc(s.instr.lab+" has "+(s.shape.phase==="session"?"travelled":"gapped")+" "+
+         fmt(s.shape.mult,1)+" times what it normally covers in a whole day. A warning about how far today "+
+         "could go \u2014 not about which way.")+'">'+
+       '<i>DAY</i><b style="color:var(--warn)">'+fmt(s.shape.mult,1)+'&#215;</b>'+
+       '<span style="color:var(--ink-3)">normal</span></span>';
   for(const k of tickKeys()){
     const q=market.q[k], good=q.inv?-q.pct:q.pct;
     h+='<span class="tk" title="'+esc(q.lab+" ("+(k==="nq"?s.contract:q.n)+"). "+q.tip)+'">'+
@@ -2482,6 +3109,29 @@ function loadSnapshot(snap){
     market.levels=market.allLevels[state.cfg.market]||market.levels;
   }
   if(snap.options&&typeof snap.options==="object") market.options=snap.options;
+  /* What the feed's own record says about the regime switch below. Computed
+     server-side because answering it means reading a history file the page has
+     no business downloading. Absent until there is enough of one. */
+  if(snap.regime&&typeof snap.regime==="object") market.regime=snap.regime;
+  if(snap.sr&&typeof snap.sr==="object"){
+    /* Floors and ceilings, worked out server-side from sixty days of hourly
+       bars. Absent for a market whose bars did not come back, and the panel
+       then shows only the session levels rather than inventing any. */
+    market.sr={};
+    for(const k in snap.sr){
+      const v=snap.sr[k];
+      if(v&&Array.isArray(v.res)&&Array.isArray(v.sup)) market.sr[k]=v;
+    }
+  }
+  if(snap.typical&&typeof snap.typical==="object"){
+    /* What a day normally moves, per market. A market the feed could not work
+       one out for is left absent, exactly as a missing VWAP is: the day-shape
+       reading then does not appear at all, rather than appearing measured
+       against a number nobody computed. */
+    market.typical={};
+    for(const k in snap.typical)
+      if(Number.isFinite(snap.typical[k])&&snap.typical[k]>0) market.typical[k]=snap.typical[k];
+  }
   if(snap.levels&&!snap.instrumentLevels){
     /* A live feed that cannot compute a level (no RTH bars yet, so no VWAP and
        no initial balance) must leave it empty rather than fall back to what the

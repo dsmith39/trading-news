@@ -8,7 +8,11 @@
     "feed": "node feed/fetch-news.mjs",
     "feed:print": "node feed/fetch-news.mjs --print",
     "serve": "npx --yes http-server os -p 8088 -c-1",
-    "score:report": "node feed/score-report.mjs"
+    "score:report": "node feed/score-report.mjs",
+    "dayshape:study": "node feed/dayshape-study.mjs",
+    "check": "node tools/check-shared.mjs && node tools/check-history.mjs && node tools/check-dayshape.mjs"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

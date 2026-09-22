@@ -27,8 +27,11 @@ jobs:
         run: |
           set -euo pipefail
           for f in feed/core.mjs feed/sources.mjs feed/instruments.mjs feed/score.mjs \
+                   feed/dayshape.mjs feed/dayshape-study.mjs feed/levels.mjs \
+                   feed/model-score.mjs \
                    feed/history.mjs feed/score-report.mjs feed/fetch-news.mjs \
-                   aws/lambda/feed/index.mjs tools/check-scorer.mjs; do
+                   aws/lambda/feed/index.mjs tools/check-shared.mjs tools/check-dayshape.mjs \
+                   tools/check-history.mjs tools/check-levels.mjs; do
             node --check "$f"
             echo "ok   $f"
           done
@@ -47,11 +50,17 @@ jobs:
           node --check /tmp/os.js
           echo "ok   os/index.html"
 
-      - name: The scorer has not drifted between the page and the feed
-        run: node tools/check-scorer.mjs
+      - name: The shared blocks have not drifted between the page and the feed
+        run: node tools/check-shared.mjs
 
       - name: Forward-return bookkeeping holds up
         run: node tools/check-history.mjs
+
+      - name: The day-shape reading does not flatter itself
+        run: node tools/check-dayshape.mjs
+
+      - name: Floors and ceilings are found, not invented
+        run: node tools/check-levels.mjs
 
       - name: The feed function packages with everything it imports
         run: |

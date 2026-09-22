@@ -18,6 +18,26 @@ Parameters:
       How often to pull the feeds (UTC). The default is every 10 minutes on
       weekdays, which covers Asia, London and the US session — about 3,200 runs
       a month, well inside the Lambda free tier.
+  ScorerApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: >
+      Optional Anthropic API key. Leave EMPTY and nothing changes: the feed
+      scores headlines with the keyword lexicon exactly as before, the stack
+      holds no credential, and no call is made.
+
+      Setting it turns on the model scorer in feed/model-score.mjs, which reads
+      the headlines the record has not seen before — a few per pull, not the
+      whole wire — and records that reading alongside the lexicon's so the two
+      can be compared on the same forward returns. Roughly $10 a month at the
+      default ten-minute weekday schedule; scoring the whole wire every pull
+      would be nearer $290, which is why it does not.
+
+      Understand what it costs beyond money: the score stops being reproducible
+      from this repository alone, and the key is readable by anyone who can
+      call lambda:GetFunctionConfiguration on this function. Both were
+      deliberate non-goals until now — see "the score is not AI" in CLAUDE.md.
   LogRetentionDays:
     Type: Number
     Default: 14
@@ -203,6 +223,9 @@ Resources:
       Environment:
         Variables:
           SITE_BUCKET: !Ref SiteBucket
+          # Empty unless ScorerApiKey was supplied. feed/model-score.mjs checks
+          # for it and does nothing at all when it is absent.
+          ANTHROPIC_API_KEY: !Ref ScorerApiKey
       Code:
         ZipFile: |
           exports.handler = async () => ({ statusCode: 200, body: "placeholder - run deploy.sh" });
