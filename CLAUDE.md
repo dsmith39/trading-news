@@ -43,6 +43,11 @@ git push -u origin <type>/<short-name>   # then open a PR into main
 | `os/index.html`, `feed/**`, `aws/lambda/**` | merge to `main` → `deploy.yml` |
 | `aws/stack.yaml` (infrastructure) | a deliberate `./aws/deploy.sh` run |
 
+The `ScorerApiKey` parameter in `aws/stack.yaml` is the only thing that puts a
+credential in this stack, and it is empty by default. Supplying it is an
+infrastructure change and therefore a `./aws/deploy.sh` run with a change set
+read line by line — never a merge.
+
 That split is why the CI role is tiny: it can replace the page, update and invoke
 the feed function, invalidate one distribution, and read one stack's outputs.
 Nothing else. A stack change needs credentials Actions does not have.
@@ -58,6 +63,7 @@ feed/score.mjs         the headline scorer - a second copy of the page's block
 feed/dayshape.mjs      the pre-open size reading - also a second copy of a page block
 feed/dayshape-study.mjs  local CLI -> where that reading's numbers come from
 feed/levels.mjs        floors and ceilings from sixty days of hourly bars
+feed/model-score.mjs   optional: read the wire with a model instead of the word list
 feed/history.mjs       the track record: prices in, forward returns and day shapes out
 feed/fetch-news.mjs    local CLI -> data/feed.json + data/history.json
 feed/score-report.mjs  local CLI -> what the scorer has been worth
@@ -140,9 +146,25 @@ forgive a stray space.
   else. When a market is at its highest in sixty days there is genuinely nothing
   above it, and the page says so — drawing a ceiling above an all-time high
   would be inventing data in the one place a trader would act on it.
-- **The score is not AI.** Headline sentiment is a keyword lexicon split into a
-  rates channel and a risk channel; the composite is a weighted sum. Only the
-  Brief app involves a model, and it only assembles a prompt for you to paste.
+- **The score is not AI by default, and a model is never the only reading.**
+  Headline sentiment is a keyword lexicon split into a rates channel and a risk
+  channel; the composite is a weighted sum. That stays true out of the box: with
+  no key set nothing calls anything, the stack holds no credential, and every
+  score is reproducible from this repository alone.
+  There are now two ways to put a model in front of the wire, and both keep the
+  lexicon running underneath. The Brief app's **"Score the news for me"** builds
+  a prompt you paste into Claude yourself and paste the answer back — no key, no
+  call, and the readings are filed against the market they were asked about
+  because "oil falls" does not transfer from the Nasdaq to crude. Setting
+  `ANTHROPIC_API_KEY` on the feed function turns on `feed/model-score.mjs`,
+  which reads only the headlines the record has not seen before.
+  **Whichever runs, both readings are recorded** (`score`/`ms` for the lexicon,
+  `ai` for the model) so `npm run score:report -- --ai` can score the model
+  against the same forward returns. Never let a model reading silently replace
+  a lexicon one in the record — the point is to be able to tell which is better,
+  and `forwardReturns(hist, h, "ai")` deliberately *skips* a row with no model
+  reading rather than falling back, because falling back would score the lexicon
+  and report it as the model's track record.
 - **The model is allowed to say "no trade"**, and most of the day it should.
   Gates override direction entirely.
 - **One file, three runtimes.** `os/index.html` must work as a published

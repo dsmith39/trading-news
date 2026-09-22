@@ -13,10 +13,11 @@
  */
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { snapshot } from "./core.mjs";
-import { scoreAll } from "./score.mjs";
+import { scoreAll, keyOf } from "./score.mjs";
 import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
 import { levelsAll } from "./levels.mjs";
+import { scoreWithModel, modelScoringOn } from "./model-score.mjs";
 
 const s3 = new S3Client({});
 const KEY = process.env.FEED_KEY || "feed.json";
@@ -51,8 +52,8 @@ async function readHistory() {
  * itself: feed.json is the product and is already written by the time this is
  * called, while this file is instrumentation.
  */
-async function writeHistory(snap, prev) {
-  const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
+async function writeHistory(snap, prev, readings) {
+  const hist = appendPull(prev, snap, scoreAll(snap.headlines, undefined, readings), shapesFrom(snap));
   await s3.send(new PutObjectCommand({
     Bucket: process.env.SITE_BUCKET,
     Key: HIST_KEY,
@@ -107,6 +108,23 @@ export const handler = async () => {
     catch (e) { console.error("regime check skipped — " + e.message); }
   }
 
+  /* Only the headlines nobody has scored yet. The record already knows what it
+     has seen, so a pull reads the two or three stories that are new rather
+     than the hundred and twenty on the wire — which is the difference between
+     about $10 a month and about $290. Off entirely without a key. */
+  let readings;
+  if (modelScoringOn()) {
+    const known = new Set((prev?.hl || []).map(r => r.k));
+    const fresh = [];
+    for (const h of snap.headlines) {
+      const k = keyOf(h.txt);
+      if (known.has(k)) continue;
+      known.add(k);
+      fresh.push({ k, txt: h.txt });
+    }
+    readings = fresh.length ? await scoreWithModel(fresh) : {};
+  }
+
   await s3.send(new PutObjectCommand({
     Bucket: process.env.SITE_BUCKET,
     Key: KEY,
@@ -118,7 +136,7 @@ export const handler = async () => {
   if (process.env.HISTORY !== "0") {
     if (histErr) console.error("history not updated — " + histErr.message);
     else {
-      try { console.log(await writeHistory(snap, prev)); }
+      try { console.log(await writeHistory(snap, prev, readings)); }
       catch (e) { console.error("history not updated — " + e.name + ": " + e.message); }
     }
   }

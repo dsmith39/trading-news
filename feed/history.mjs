@@ -74,7 +74,12 @@ export function appendPull(prev, snap, scored, shapes) {
                    not one number: "oil falls" is good for an index and bad for
                    crude. Absent on rows written before that was understood, and
                    forwardReturns() falls back to `score` for those. */
-                ms: r.ms || undefined, mk: r.mk });
+                ms: r.ms || undefined,
+                /* A second opinion on the same headline, when one was asked
+                   for. Kept so report({reader:"ai"}) can score it against the
+                   same forward returns the lexicon is scored against. */
+                ai: r.ai || undefined,
+                mk: r.mk });
   }
 
   /* Floors and ceilings are built from sixty days of hourly bars, so they move
@@ -119,7 +124,7 @@ function priceAt(px, t, key) {
  * Join scores to what prices did next. One row per headline per market it
  * reaches, with a percentage return at each horizon that has a price.
  */
-export function forwardReturns(hist, horizons = HORIZONS) {
+export function forwardReturns(hist, horizons = HORIZONS, reader = "lexicon") {
   const px = (hist?.px || []).slice().sort((a, b) => a.t - b.t);
   const out = [];
   for (const r of hist?.hl || []) {
@@ -134,7 +139,14 @@ export function forwardReturns(hist, horizons = HORIZONS) {
       }
       /* The reading for THIS market, not the Nasdaq's. Rows recorded before
          per-market scoring carry only the one number, so they fall back to it. */
-      const score = Number.isFinite(r.ms?.[key]) ? r.ms[key] : r.score;
+      let score = Number.isFinite(r.ms?.[key]) ? r.ms[key] : r.score;
+      /* Asking for the model's reading means the model's reading or nothing —
+         falling back to the lexicon here would quietly score the lexicon and
+         report it as the model's track record. */
+      if (reader === "ai") {
+        if (!Number.isFinite(r.ai?.score)) continue;
+        score = r.ai.score;
+      }
       if (any) out.push({ ...r, score, mkt: key, base, ret });
     }
   }
@@ -186,8 +198,8 @@ export const ENOUGH_HEADLINES = 200;
  * the drift cancels out of a difference of means. Everything else needs its
  * baseline printed next to it, and the sample needs counting in days.
  */
-export function report(hist, horizons = HORIZONS) {
-  const rows = forwardReturns(hist, horizons);
+export function report(hist, horizons = HORIZONS, reader = "lexicon") {
+  const rows = forwardReturns(hist, horizons, reader);
   const byHorizon = {};
   for (const m of horizons) {
     const seen = rows.filter(r => Number.isFinite(r.ret[m]));

@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           for f in feed/core.mjs feed/sources.mjs feed/instruments.mjs feed/score.mjs \
                    feed/dayshape.mjs feed/dayshape-study.mjs feed/levels.mjs \
+                   feed/model-score.mjs \
                    feed/history.mjs feed/score-report.mjs feed/fetch-news.mjs \
                    aws/lambda/feed/index.mjs tools/check-shared.mjs tools/check-dayshape.mjs \
                    tools/check-history.mjs tools/check-levels.mjs; do

@@ -5,6 +5,7 @@
  *   npm run score:report                      -> reads data/history.json
  *   npm run score:report -- <url|path>        -> reads a deployed history.json
  *   npm run score:report -- --rows            -> and the individual readings
+ *   npm run score:report -- --ai              -> score the model's readings instead
  *
  * Every row is a headline the lexicon gave a non-zero reading, matched against
  * what the markets it reaches did next.
@@ -31,7 +32,10 @@ const hist = JSON.parse(
     : await fs.readFile(src, "utf8")
 );
 
-const r = report(hist);
+/* The same forward returns, read either by the word list or by the model, so
+   "is the model better" is a number rather than an opinion. */
+const reader = process.argv.includes("--ai") ? "ai" : "lexicon";
+const r = report(hist, undefined, reader);
 const when = t => (t ? new Date(t).toISOString().slice(0, 16).replace("T", " ") : "—");
 const pct = v => (Number.isFinite(v) ? (v >= 0 ? "+" : "") + v.toFixed(3) + "%" : "—");
 const rate = v => (v === null ? "—" : (v * 100).toFixed(1) + "%");
@@ -41,6 +45,10 @@ console.log(r.pulls + " pulls over " + r.days + " day" + (r.days === 1 ? "" : "s
   ", " + when(r.from) + " to " + when(r.to) + " UTC");
 console.log(r.headlines + " headlines on record, " + r.scored + " with a non-zero reading (" +
   (r.headlines ? Math.round((r.scored / r.headlines) * 100) : 0) + "%)");
+console.log("reading: " + (reader === "ai"
+  ? "the model's, where one was recorded (" + (hist.hl || []).filter(x => x && x.ai).length + " headlines)"
+  : "the keyword lexicon" + ((hist.hl || []).some(x => x && x.ai)
+      ? " \u2014 run with --ai to score the model's readings instead" : "")));
 
 if (!r.rows.length) {
   console.log("\nNothing to measure yet. The feed runs every ten minutes on weekdays, so a");

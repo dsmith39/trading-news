@@ -244,7 +244,7 @@ export const scoreFor = (r, I) =>
  * they should: "Oil prices tumble" is +30 for the Nasdaq and -30 for crude,
  * and before this the record carried +30 against the crude tape.
  */
-export function scoreAll(rows, regime) {
+export function scoreAll(rows, regime, modelReadings) {
   return rows.map(h => {
     const s = scoreHeadline(h.txt, regime);
     const tagged = { ...h, entity: s.entity, subject: s.subject };
@@ -255,11 +255,18 @@ export function scoreAll(rows, regime) {
       ms[i.key] = scoreFor(s, i);
       if (ms[i.key] !== 0) any = true;
     }
+    const k = keyOf(h.txt);
+    /* The model's reading is recorded BESIDE the lexicon's, never instead of
+       it. Two readings of the same headline against the same forward returns
+       is the only way to answer "is the model actually better" with a number
+       rather than an opinion. */
+    const ai = modelReadings && modelReadings[k];
     return {
-      k: keyOf(h.txt), txt: h.txt, src: h.src, ts: h.ts,
+      k, txt: h.txt, src: h.src, ts: h.ts,
       score: s.score, impact: s.impact, channel: s.channel, entity: s.entity,
       subject: s.subject || undefined,
       ms: (any || s.score !== 0) ? ms : undefined,
+      ai: ai ? { score: ai.score, why: ai.why || undefined } : undefined,
       mk: hit.map(i => i.key)
     };
   });

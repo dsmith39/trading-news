@@ -1298,6 +1298,8 @@ function driverSignFor(I,subject){
 /* This market's reading of a headline, which is not the Nasdaq's. "Oil prices
    tumble" is good news for an index and bad news for crude. */
 function scoreOf(w,I){
+  const a=typeof aiFor==="function"?aiFor(w,I):null;
+  if(a) return a.score;
   return marketScore(w,driverSignFor(I,w.subject),!!(I.equities||I.kind==="stock"));
 }
 
@@ -1343,11 +1345,12 @@ function computeSignal(){
   const tapeW=Math.round(.24*clamp(cover*2,.12,1)*1000)/1000;
   F.push({id:"tape",name:"What the news is saying",w:tapeW,
     score:Math.round(clamp(tape.mean*1.2,-100,100)),
-    note:tape.n
+    note:(ai.market===I.k&&Object.keys(ai.byKey).length?"read by Claude, not by the word list · ":"")+
+      (tape.n
       ?tape.n+" stories about "+I.lab+" in four hours, "+tape.scored+" of them with a reading"+
        (cover<.5?" — so this counts for less than usual":"")+
        (tape.top?" · loudest: "+tape.top.txt.slice(0,52)+"…":"")
-      :"Nothing about "+I.lab+" has come in over the last four hours"});
+      :"Nothing about "+I.lab+" has come in over the last four hours")});
 
   /* 2 — catalyst posture */
   const nx=nextTier3(); let cScore=0,cNote="Nothing major is due any time soon";
@@ -1978,6 +1981,48 @@ function nearestLevels(I){
     'The full list, and why each one counts, is in Prices.</div></div>';
 }
 
+
+/* =====================================================================
+   READINGS PASTED BACK FROM CLAUDE
+   The word list reads about half the headlines that reach this market, and
+   most of what it misses is not lexicon-shaped. The Brief app can hand the
+   wire over and ask for readings; this takes them back.
+   Nothing here talks to anything: you paste the prompt into Claude yourself
+   and paste the answer back, so the stack still holds no key and makes no
+   call. The readings are filed against the market they were asked about,
+   because "what does this mean" has a different answer for crude than for
+   the Nasdaq, and a reading borrowed across markets would be exactly the
+   inverted record this tool spent a session removing.
+   ===================================================================== */
+const aiKey=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,60);
+function applyAiScores(text,marketKey){
+  let rows;
+  try{
+    const m=String(text||"").match(/\[[\s\S]*\]/);
+    rows=JSON.parse(m?m[0]:text);
+  }catch(e){ return {ok:false,msg:"That does not look like the JSON array it asked for."}; }
+  if(!Array.isArray(rows)||!rows.length) return {ok:false,msg:"That JSON has no rows in it."};
+  /* The wire in the order the prompt listed it, which is what `n` counts. */
+  const listed=state.wire.slice(0,Math.max(briefCfg.wire,60));
+  const byKey={}; let used=0,skipped=0;
+  for(const r of rows){
+    const v=Number(r&&r.score);
+    if(!Number.isFinite(v)){ skipped++; continue; }
+    const w=Number.isFinite(Number(r.n))?listed[Number(r.n)-1]:null;
+    if(!w){ skipped++; continue; }
+    byKey[aiKey(w.txt)]={score:Math.max(-100,Math.min(100,Math.round(v))),
+                         why:String(r.why||"").slice(0,120)};
+    used++;
+  }
+  if(!used) return {ok:false,msg:"None of those rows matched a headline on the wire."};
+  ai.market=marketKey; ai.at=Date.now(); ai.byKey=byKey;
+  return {ok:true,msg:"Using "+used+" reading"+(used===1?"":"s")+" from Claude for "+
+    byK(marketKey).lab+(skipped?", and ignored "+skipped+" row"+(skipped===1?"":"s")+" it could not place":"")+"."};
+}
+/* A pasted reading counts only for the market it was asked about. */
+const aiFor=(w,I)=>(ai.market===I.k&&ai.byKey[aiKey(w.txt)])||null;
+function clearAi(){ ai.market=null; ai.at=0; ai.byKey={}; }
+
 /* ------------------------------------------------------------ VERDICT */
 
 /* The day-shape panel. Everything it says is in plain words and everything it
@@ -2150,6 +2195,14 @@ R.wire=function(b){
 function wireWhy(w,I){
   I=I||cur();
   const v=scoreOf(w,I);
+  const a=aiFor(w,I);
+  if(a){
+    const lex=marketScore(w,driverSignFor(I,w.subject),!!(I.equities||I.kind==="stock"));
+    return "<b>Read by Claude</b>, not by the word list, because you pasted its answer in. It said <b>"+
+      (v>0?"+":"")+v+"</b>"+(a.why?" \u2014 "+esc(a.why):"")+". The word list on its own said "+
+      (lex>0?"+":"")+lex+(lex===v?" (the same)":lex===0?" (nothing \u2014 no phrase it knows matched)":"")+
+      ". Nothing was sent anywhere: you carried the question and the answer yourself.";
+  }
   let s="This one reads as <b>"+(v>15?"good news for "+esc(I.lab):v<-15?"bad news for "+esc(I.lab):
     "neither good nor bad")+"</b>";
   s+=v>-16&&v<16?" — no phrase we recognise stood out, so judge it yourself. ":". ";
@@ -2478,8 +2531,28 @@ const ASKS={
           "now, and what would I be seeing if it were?",
   risk:"Look at my plan for losing money: where I get out if I am wrong, how much I would be putting on, and where "+
        "the first profit target sits. What am I not thinking about?",
+  /* The one question that asks for something back rather than an opinion. The
+     word list reads about half the headlines that reach this market at all,
+     and most of what it misses is not lexicon-shaped: corporate actions, index
+     mechanics, anything where the meaning is in what the words are ABOUT. So
+     this hands the wire over and asks for readings in a form the page can
+     take back. No key, no cost to the stack, and nothing here is sent
+     anywhere - you paste it into Claude yourself. */
+  score:"Score the headlines above for me. For each one, give a number from \u2212100 to +100 for what it means for "+
+        "**this market specifically** over the next few hours \u2014 not whether it is good news in general, and not "+
+        "how it reads for shares generally if I have asked you about crude or gold.\n\n"+
+        "Reply with nothing but a JSON array, one object per headline, in the order they appear:\n"+
+        "`[{\"n\": 1, \"score\": -35, \"why\": \"six words\"}, ...]`\n\n"+
+        "Rules I care about more than coverage:\n"+
+        "- **0 means you genuinely cannot tell.** An opinion piece, a question headline, a story about a company "+
+        "too small to move the index \u2014 all of those are 0. I would much rather have a gap than a guess.\n"+
+        "- A story about a price (yields, oil, the dollar) is about what that price means **for this market**. "+
+        "Falling yields are good for the Nasdaq and bad for the dollar-yen.\n"+
+        "- Size the number by how much it could actually move this market today, not by how dramatic it sounds.\n"+
+        "- Do not invent headlines, and do not skip any \u2014 every headline gets a row, even if that row is 0.",
   none:""
 };
+const ai={market:null,at:0,byKey:{}};
 const briefCfg={ask:"read",custom:"",wire:12,cal:true,play:true,jrnl:true,method:false};
 
 function buildPrompt(){
@@ -2573,7 +2646,10 @@ function buildPrompt(){
   push("");
 
   if(briefCfg.wire>0){
-    const rows=state.wire.slice(0,briefCfg.wire);
+    /* Scoring needs every headline and a number to answer against; reading
+       needs a handful. */
+    const scoring=briefCfg.ask==="score";
+    const rows=state.wire.slice(0,scoring?Math.max(briefCfg.wire,60):briefCfg.wire);
     push("## The news, newest first",
          "Each headline is scored from \u2212100 to +100 by a simple list of words and phrases, for what it means "+
          "for "+I.lab+" specifically rather than for whether it is good news in general \u2014 a story about a price "+
@@ -2584,7 +2660,7 @@ function buildPrompt(){
     for(const w of rows){
       const mins=Math.round((Date.now()-w.ts)/60000);
       const v=scoreOf(w,I);
-      push("- **["+(v>0?"+":"")+v+"]** "+w.txt+
+      push((scoring?(rows.indexOf(w)+1)+". ":"- ")+"**["+(v>0?"+":"")+v+"]** "+w.txt+
            "  \u2014 "+w.src+", "+(mins<60?mins+"m":Math.floor(mins/60)+"h")+" ago, "+
            (w.impact===3?"big story":w.impact===2?"medium story":"small story")+
            ", about "+(w.channel==="macro"?"the economy and interest rates":"how companies are doing")+
@@ -2669,7 +2745,8 @@ R.brief=function(b){
     'choose what to include, then copy.</div>';
   h+='<div class="lab" style="margin-bottom:4px">What do you want to ask?</div>';
   h+='<div class="filters">'+
-    [["read","What should I make of this?"],["next","The next big event"],["levels","Which prices matter"],
+    [["read","What should I make of this?"],["score","Score the news for me"],
+     ["next","The next big event"],["levels","Which prices matter"],
      ["against","Argue the other way"],["risk","Check my risk"],["none","Just the facts"],["custom","My own question"]]
      .map(x=>'<button class="btn'+(briefCfg.ask===x[0]?" on":"")+'" data-a="'+x[0]+'">'+x[1]+'</button>').join("")+
     '</div>';
@@ -2688,8 +2765,36 @@ R.brief=function(b){
      '<span class="note" id="bp-msg">'+text.length.toLocaleString()+' characters, about '+
      Math.round(text.length/5.5).toLocaleString()+' words</span></div>';
   h+='<textarea id="bp-out" class="briefout" readonly spellcheck="false"></textarea>';
+
+  /* The one question that expects something back. Everything else here is a
+     one-way prompt; this closes the loop without the stack ever holding a key
+     or making a call. */
+  if(briefCfg.ask==="score"){
+    const live=ai.market===cur().k&&Object.keys(ai.byKey).length;
+    h+='<hr class="sep"><div class="lab">Paste what Claude sends back</div>'+
+      '<div class="note" style="margin:3px 0 6px">It will reply with a JSON array. Paste the whole thing in here and '+
+      'the News panel and the score will use those readings instead of the word list \u2014 for '+esc(cur().lab)+
+      ' only, because a reading of "oil falls" is not transferable to the oil market.</div>'+
+      '<textarea id="bp-in" placeholder="[{&quot;n&quot;: 1, &quot;score&quot;: -35, &quot;why&quot;: \u2026}, \u2026]" '+
+      'style="width:100%;min-height:80px;font-family:var(--mono);font-size:11px"></textarea>'+
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:6px">'+
+      '<button class="btn pri" id="bp-use">Use these readings</button>'+
+      (live?'<button class="btn" id="bp-clear">Back to the word list</button>':'')+
+      '<span class="note" id="bp-inmsg">'+(live?
+        "Using "+Object.keys(ai.byKey).length+" readings from Claude, pasted "+
+        Math.max(1,Math.round((Date.now()-ai.at)/60000))+"m ago.":"")+'</span></div>';
+  }
+
   b.innerHTML=h;
   $("#bp-out",b).value=text;
+  const useBtn=$("#bp-use",b);
+  if(useBtn) useBtn.onclick=()=>{
+    const r=applyAiScores($("#bp-in",b).value,cur().k);
+    $("#bp-inmsg",b).textContent=r.msg;
+    if(r.ok){ state.signal=computeSignal(); paintChrome(); renderAll(); }
+  };
+  const clrBtn=$("#bp-clear",b);
+  if(clrBtn) clrBtn.onclick=()=>{ clearAi(); state.signal=computeSignal(); paintChrome(); renderAll(); };
 
   b.querySelectorAll("[data-a]").forEach(n=>n.onclick=()=>{briefCfg.ask=n.dataset.a;renderApp("brief");});
   b.querySelectorAll("[data-t]").forEach(n=>n.onclick=()=>{briefCfg[n.dataset.t]=!briefCfg[n.dataset.t];renderApp("brief");});

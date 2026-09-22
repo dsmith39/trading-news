@@ -170,6 +170,71 @@ keyword will ever catch it), and opinion headlines that correctly score zero
 ("Is It Too Late To Buy Microsoft Stock After Its Summer Run?").
 
 
+### Two ways to put a model in front of the wire
+
+Both were asked for, and they are genuinely different things.
+
+**Ask Claude → "Score the news for me"** costs nothing and changes no
+invariant. The Brief app already built prompts; this one carries the numbered
+wire and asks for a JSON array back, which a box under it takes. The News
+panel and the score then use those readings and say so on every headline, with
+what the word list made of it alongside.
+
+Two design decisions in it matter more than the plumbing:
+
+- **A reading belongs to the market it was asked about.** `ai.market` is
+  checked before any reading is used, so a set pasted for the Nasdaq is invisible
+  when crude is selected. Reusing them would rebuild exactly the inverted record
+  the per-market scoring work removed a session ago.
+- **The lexicon's reading is still shown.** Every AI-scored headline says what
+  the word list said too, including when that was 0 and why. Replacing one
+  number with another and showing only the new one is how a tool stops being
+  auditable.
+
+Verified in a browser end to end: prompt numbered, 60 readings pasted, news
+factor +10 → −72, composite +18 → −9, gold untouched at +30.
+
+**In the feed** (`feed/model-score.mjs`, `ScorerApiKey` in `stack.yaml`) is the
+one that costs an invariant, so the trade is written down rather than assumed.
+`CLAUDE.md` said *the score is not AI* for three reasons — auditable,
+reproducible, and no credential anywhere in the stack — and turning this on
+costs all three. The invariant has been rewritten to say what is actually true
+now rather than quietly left wrong.
+
+Three things keep it defensible:
+
+- **Only headlines nobody has scored before.** The record already tracks what
+  it has seen, so a pull reads two or three new stories rather than 120. That
+  is ~$10/month against ~$290 for scoring the whole wire every pull.
+- **Both readings are recorded** — `score`/`ms` for the lexicon, `ai` for the
+  model. `report(hist, h, "ai")` scores the model against the same forward
+  returns, and **deliberately skips a row with no model reading rather than
+  falling back to the lexicon**, because falling back would score the lexicon
+  and print it as the model's track record. That is the same failure shape as
+  every other one in this log.
+- **It fails soft, always.** Verified with a deliberately invalid key: logs
+  `! model scorer skipped — 401 …`, returns `{}`, does not throw, feed
+  unaffected.
+
+The SDK import is dynamic rather than top-of-file, so a clean checkout with no
+key still runs `npm run feed` with no dependency at all — the property the rest
+of the feed is built around. The Lambda zip grows 3.3MB → 6.1MB because the
+package ships either way.
+
+**Not verified: the success path.** There is no Anthropic credential in this
+environment, and spending someone else's money to test is not mine to decide.
+The request shape follows the current API reference (adaptive thinking by
+default on Opus 5, `output_config.effort` for a bulk classifier, `cache_control`
+on the stable system prompt, `stop_reason: "refusal"` checked before reading
+content); the failure paths are tested and the feed cannot be taken down by it.
+**Somebody should run one pull with a real key before trusting it.**
+
+The stack change is written but **not deployed** — a credential in the stack is
+an infrastructure change, which in this repo means a deliberate `./aws/deploy.sh`
+with a change set read line by line, never a merge. Leaving `ScorerApiKey`
+empty changes nothing.
+
+
 ---
 
 ## Session 3 — 21 September 2026

@@ -18,6 +18,7 @@ cp "$ROOT/aws/lambda/feed/index.mjs" \
    "$ROOT/feed/score.mjs" \
    "$ROOT/feed/dayshape.mjs" \
    "$ROOT/feed/levels.mjs" \
+   "$ROOT/feed/model-score.mjs" \
    "$ROOT/feed/history.mjs" \
    "$DEST/"
 
@@ -26,6 +27,9 @@ cp "$ROOT/aws/lambda/feed/index.mjs" \
 echo '{"name":"nq-feed","private":true,"type":"module"}' > "$DEST/package.json"
 
 if command -v npm >/dev/null; then
-  ( cd "$DEST" && npm install --silent --no-audit --no-fund --omit=dev @aws-sdk/client-s3 >/dev/null 2>&1 ) \
+  # @anthropic-ai/sdk is only used when ANTHROPIC_API_KEY is set, but the
+  # import is unconditional, so it has to be in the zip either way.
+  ( cd "$DEST" && npm install --silent --no-audit --no-fund --omit=dev \
+      @aws-sdk/client-s3 @anthropic-ai/sdk >/dev/null 2>&1 ) \
     || echo "    npm install failed - falling back to the runtime's bundled SDK" >&2
 fi

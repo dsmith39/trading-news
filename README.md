@@ -200,6 +200,7 @@ so a horizon can be added later without re-collecting a month of data.
 npm run score:report                        # the local track record
 npm run score:report -- https://nq.nightowltradinggroup.com/history.json
 npm run score:report -- --rows              # and the individual readings
+npm run score:report -- --ai                # score the model's readings instead
 ```
 
 The number that matters is the **spread**: the average move after a bullish
@@ -266,6 +267,35 @@ What is left unread is mostly not lexicon-shaped at all: corporate actions
 ("Amazon taps the UK bond market to fund its AI buildout"), index mechanics
 ("SpaceX Nasdaq-100 reweighting fuels passive demand" — forced buying, and no
 keyword will ever catch it), and opinion headlines that correctly score zero.
+
+### Letting a model read it instead
+
+For the half a word list will never reach, there are two options. Both keep the
+lexicon running underneath, and both record **its** reading alongside the
+model's, so `npm run score:report -- --ai` can score them against the same
+forward returns. Which one is better is a question with an answer, and the tool
+is built to produce it rather than assume it.
+
+**Ask Claude → "Score the news for me"** needs nothing. It builds a prompt
+carrying the numbered wire; you paste it into Claude and paste the JSON back.
+The News panel and the score then use those readings and say so on every
+headline, with what the word list made of it alongside. Nothing is sent
+anywhere — you carry the question and the answer yourself — and readings are
+filed against the market they were asked about, because "oil falls" means
+opposite things to the Nasdaq and to crude.
+
+**In the feed** — set `ScorerApiKey` when you deploy the stack, and
+`feed/model-score.mjs` reads the headlines the record has not seen before, two
+or three a pull rather than the whole wire. About **$10 a month** on the default
+schedule; scoring everything every pull would be nearer $290, which is why it
+does not.
+
+Be clear about what that second one costs beyond money. The score stops being
+reproducible from this repository alone, the stack stops being credential-free,
+and the key is readable by anyone who can call `lambda:GetFunctionConfiguration`
+on the function. All three were deliberate properties. It is off unless you
+supply the key, it never runs without the lexicon running too, and any failure
+— no key, rate limit, bad reply — logs and leaves the feed exactly as it was.
 
 ### One setting matters more than all the others
 
@@ -489,6 +519,7 @@ feed/score.mjs         the headline scorer, shared with the page
 feed/dayshape.mjs      the pre-open size reading, also shared with the page
 feed/dayshape-study.mjs  local CLI: re-derive that reading's track record
 feed/levels.mjs        floors and ceilings, from sixty days of hourly bars
+feed/model-score.mjs   optional: the wire read by a model rather than a word list
 feed/history.mjs       the scorer's track record and the returns derived from it
 feed/fetch-news.mjs    local CLI wrapper -> data/feed.json, data/history.json
 feed/score-report.mjs  local CLI: what the scorer has been worth

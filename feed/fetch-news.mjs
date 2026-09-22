@@ -11,10 +11,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { snapshot } from "./core.mjs";
-import { scoreAll } from "./score.mjs";
+import { scoreAll, keyOf } from "./score.mjs";
 import { appendPull, regimeCheck, EMPTY } from "./history.mjs";
 import { shapesFrom } from "./dayshape.mjs";
 import { levelsAll } from "./levels.mjs";
+import { scoreWithModel, modelScoringOn } from "./model-score.mjs";
 
 const OUT = path.join(process.cwd(), "data", "feed.json");
 const HIST = path.join(process.cwd(), "data", "history.json");
@@ -50,6 +51,20 @@ if (prev) {
   catch (e) { console.error("regime check skipped — " + e.message); }
 }
 
+/* Only the headlines nobody has scored yet, and only with a key set. */
+let readings;
+if (modelScoringOn()) {
+  const known = new Set((prev?.hl || []).map(r => r.k));
+  const fresh = [];
+  for (const h of snap.headlines) {
+    const k = keyOf(h.txt);
+    if (known.has(k)) continue;
+    known.add(k);
+    fresh.push({ k, txt: h.txt });
+  }
+  readings = fresh.length ? await scoreWithModel(fresh) : {};
+}
+
 await fs.mkdir(path.dirname(OUT), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(snap, null, 2));
 console.error("\nwrote " + path.relative(process.cwd(), OUT) +
@@ -59,7 +74,7 @@ console.error("\nwrote " + path.relative(process.cwd(), OUT) +
    track record too. */
 if (histErr) console.error("history not updated — " + histErr.message);
 else try {
-  const hist = appendPull(prev, snap, scoreAll(snap.headlines), shapesFrom(snap));
+  const hist = appendPull(prev, snap, scoreAll(snap.headlines, undefined, readings), shapesFrom(snap));
   await fs.writeFile(HIST, JSON.stringify(hist));
   console.error("wrote " + path.relative(process.cwd(), HIST) +
     "  (" + hist.px.length + " pulls, " + hist.hl.length + " headlines scored, " +
