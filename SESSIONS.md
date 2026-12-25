@@ -9,6 +9,21 @@ records a decision, a constraint, or a defect; a typo fix is not worth an entry.
 
 ---
 
+## Session 2 — 25 December 2026
+
+### The site is not currently deployed
+
+The public site is offline and the Deploy workflow is switched off, so a merge
+to `main` no longer ships anything. The docs had gone on giving the old address
+as live. They now say the site is not currently deployed, and the one example
+that needed a hostname uses a placeholder.
+
+Apart from the address, Session 1 stands as the record of that day. Putting the
+site back up means running `aws/deploy.sh` with a hostname you control and
+turning the workflow back on.
+
+---
+
 ## Session 1 — 18 September 2026
 
 Built the whole thing, from empty repository to a live site on a custom domain
@@ -18,7 +33,7 @@ with CI.
 
 A single-file browser "OS" for trading Nasdaq-100 futures off news, scheduled
 catalysts and sentiment, backed by a scheduled Lambda that pulls free feeds.
-Live at **https://nq.nightowltradinggroup.com**.
+It was live on a custom domain at the time. It is not currently deployed.
 
 ### The work, in order
 

@@ -20,6 +20,8 @@ it picks the right one at runtime.
 
 ---
 
+**Not currently deployed.** The AWS setup below is how to run your own copy.
+
 ## What's in it
 
 | Panel | What it does |
@@ -93,7 +95,7 @@ so a horizon can be added later without re-collecting a month of data.
 
 ```bash
 npm run score:report                        # the local track record
-npm run score:report -- https://nq.nightowltradinggroup.com/history.json
+npm run score:report -- https://nq.example.com/history.json
 npm run score:report -- --rows              # and the individual readings
 ```
 
