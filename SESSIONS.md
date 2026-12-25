@@ -18,8 +18,9 @@ to `main` no longer ships anything. The docs had gone on giving the old address
 as live. They now say the site is not currently deployed, and the one example
 that needed a hostname uses a placeholder.
 
-Apart from the address, Session 1 stands as the record of that day. Putting the site back up means running `aws/deploy.sh` with a hostname
-you control and turning the workflow back on.
+Apart from the address, Session 1 stands as the record of that day. Putting the
+site back up means running `aws/deploy.sh` with a hostname you control and
+turning the workflow back on.
 
 ---
 
